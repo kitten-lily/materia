@@ -601,6 +601,47 @@ the fix, one more reboot: 0 failed units.
   units afterwards. Long-lived stream: did not reconnect on its own within
   the window (open point, as in Phase 2).
 
+### Step 3: Pangolin arm on Hetzner, 2026-11-29
+
+- Argo CD `pilot-edge-pangolin` Synced/Healthy about 90 s after the push;
+  KSOPS decrypted the arm's secret; the pod (app, Gerbil, Traefik) 3/3 on
+  the edge.
+- **Staging ACME over TLS-ALPN**: per-hostname certificates for the
+  dashboard, `echo`, `transfer` and `echo-newt`, issued by `(STAGING)
+  Ersatz Emmer YR2`, chain verified against `(STAGING) Pretend Pear X1`
+  with hostname checks: **pass**.
+- **HTTP/3**: `Alt-Svc: h3=":443"` on HTTP/2; `curl --http3-only` with
+  the staging root as trust, negotiated version 3, 3/3 `200` in 90-110 ms:
+  **pass**.
+- `edge-pangolin-setup --via public --newt`: local site routes to `echo`
+  and `transfer`, Newt site on the home worker, `echo-newt` health check
+  **healthy**, all three routes `200`: **pass**, after two fixes:
+
+  **F19 — Newt must trust the staging root.** With Let's Encrypt staging,
+  Newt fails with `x509: certificate signed by unknown authority`. The
+  fixture now ships the staging root X1 as a ConfigMap and sets
+  `SSL_CERT_FILE` (Go replaces its system pool; Newt dials only the pilot
+  Pangolin).
+
+  **F20 — An HTTP health check without `hcMethod` never runs.** Pangolin
+  1.26 skips it when it builds `newt/healthcheck/add`, logs that only at
+  debug, and the target stays `unhealthy`. Setup now sends
+  `hcMode: http, hcMethod: GET`.
+- Gerbil beside Cilium: Newt's tunnel up, `wg0` carries traffic both ways,
+  `pilot-edge-gerbil` valid. Gerbil's /24 lies in 100.64.0.0/10 like the
+  tailnet; no tailnet address falls in it today, but nothing prevents one
+  (open point, as in production).
+- Listeners with the arm running (`ss -lntup` against step 2): new tcp 443,
+  3000-3003, 3005 (Pangolin), 8443 (Gerbil), udp 443, 21820 and 51820. No
+  tcp/80 (TLS-ALPN). `edge-fw-check`'s listener fixture cannot run beside
+  an arm (it binds the same ports), so the denials were repeated by hand:
+  from outside, tcp 22, 80, 111, 3000-3005, 3205, 4240, 4244, 8080, 8443,
+  9964, 10250 and 30401 give no answer; only tcp/443 answers: **pass**.
+- **Burst**: `edge-load requests --rate 680 --concurrency 240 --duration
+  10` over the public edge: 6,683 requests (98 % of the target rate), 0
+  errors, p50 118 ms, p95 592 ms: **pass** (gate: < 0.1 % errors).
+- SSH to the edge over the tailnet throughout.
+
 ### E6 baseline: done, 2026-11-29
 
 Minimal Traefik access log on flutterina from 2026-11-22 19:10 UTC (commit

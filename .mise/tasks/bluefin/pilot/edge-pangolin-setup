@@ -91,9 +91,10 @@ resource() {
     need "$r" "create resource ${name}"; rid="$(jq -r '.data.resourceId' <<< "$r")"
     need "$(api POST "/resource/${rid}" '{"sso":false}')" "SSO off on ${name}"
   fi
+  # hcMethod is required: without it Pangolin skips the HTTP check (newt/targets.ts) and the target stays unhealthy (step 3, 2026-11-29).
   body="$(jq -nc --argjson s "$site" --arg ip "$target" --argjson hc "$hc" \
     '{siteId:$s,ip:$ip,port:8080,method:"http",hcEnabled:$hc}
-     + (if $hc then {hcPath:"/hostname",hcScheme:"http",hcHostname:$ip,hcPort:8080,hcInterval:10,hcTimeout:5} else {} end)')"
+     + (if $hc then {hcPath:"/hostname",hcScheme:"http",hcMode:"http",hcMethod:"GET",hcHostname:$ip,hcPort:8080,hcInterval:10,hcTimeout:5} else {} end)')"
   local tid
   tid="$(api GET "/resource/${rid}/targets" | jq -r '.data.targets[0].targetId // empty')"
   if [[ -z "$tid" ]]; then
