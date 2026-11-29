@@ -75,7 +75,6 @@ A server's name is its OS hostname, its key under `Hosts` in [MANIFEST.toml](MAN
 - **Use JSON-array `HealthCmd=` when arguments need quoting.** Bow's Podman 5.7.1 can drop a closing quote in string-form probes. With `Notify=healthy` the bad command can stall the unit and the entire reconciliation. Prefer an array invoking a mounted script for complex probes. [Podman and Quadlet](docs/gotchas/podman-quadlet.md)
 - **Write multiline secrets from files.** Use `sops --set` with escaped file contents. Manual paste can corrupt private keys or JSON while leaving the result visually plausible. [Materia behaviour](docs/gotchas/materia-behaviour.md)
 - **Fetch secrets with `fnox get` only.** Keep `env = false` so the shell and ordinary mise tasks do not receive secret exports automatically. [Materia behaviour](docs/gotchas/materia-behaviour.md)
-- **Remove the temporary Traefik access log after the seven-day collection.** It was added to `components/pangolin/traefik/traefik_config.yml.gotmpl` on 2026-11-22 for the #179 Phase 4 E6 baseline.
 
 ## Development conventions
 
