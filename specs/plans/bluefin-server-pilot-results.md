@@ -483,13 +483,30 @@ Runs on the Phase 2 cluster until step 6 rebuilds it.
 Design: [bluefin-server-pilot-phase4.md](bluefin-server-pilot-phase4.md),
 decisions recorded 2026-11-22.
 
-### E6 baseline: collecting
+### E6 baseline: done, 2026-11-29
 
-Minimal Traefik access log on flutterina since 2026-11-22 19:10 UTC (commit
-`fb96c3e`): materia applied it cleanly and restarted only `traefik.service`;
-badger loaded; lines carry only start time, duration, router, status and
-protocol. First rate ~0.25 req/s (~20k lines/day) against a 3 GB journal
-holding ~5 weeks. Collection ends ~2026-11-29.
+Minimal Traefik access log on flutterina from 2026-11-22 19:10 UTC (commit
+`fb96c3e`; lines carry only start time, duration, router, status and
+protocol), closed at 6.54 days (operator decision, 2026-11-29 08:07 UTC), no
+gap over 30 min. Raw lines kept locally only.
+
+| | All requests | Routed only |
+| --- | --- | --- |
+| Requests | 87,274 (mean 0.154 req/s) | 51,346 |
+| Peak 1 s | 338 (all unrouted `404`: a scanner burst) | 279 |
+| Peak 1 min | 1,175 = 19.6 req/s (841 unrouted `404`, 331 Jellyfin `404`) | 691 = 11.5 req/s |
+| Peak concurrency (start + duration) | 120 (116 without the 195 requests over 60 s; longest ~73 h, a stream) | 116 |
+
+Status classes: 2xx 38,730, 3xx 3,111, 4xx 45,250, 5xx 39. Protocols:
+HTTP/2 58 %, HTTP/1.1 37 %, HTTP/3 5.5 %.
+
+**Load gate, decided 2026-11-29 before any Phase 4 result** (operator):
+each arm's 48 h run sustains **40 req/s over 240 connections** (2x the peak
+1-minute rate and 2x peak concurrency, scanner traffic included, ~260x the
+mean), `mise bluefin:pilot:edge-load requests --rate 40 --concurrency 240`,
+with the < 0.1 % error gate and the daily 1 h transfer. The scanner burst
+is a separate step 3 check: 10 s at 680 req/s (2x the peak 1 s), recorded
+but not part of the 48 h gate. The access-log block is removed the same day.
 
 ### E1.2 rehearsal: pass, 2026-11-23
 
