@@ -377,6 +377,11 @@ floating IP or a cpx32 each need their own confirmation.
   exercise. The configured PV capacity is a binding value and needs host
   free space. Check the Gerbil pilot CIDR against existing routes before
   assigning it.
+- **Gerbil's /24 if Pangolin wins.** Gerbil's default `100.89.128.0/24`
+  lies inside the tailnet's 100.64.0.0/10; no tailnet address uses it on
+  Hetzner (step 3), but the coordination server could assign one. If the
+  pilot keeps Pangolin, move Gerbil to a range outside 100.64.0.0/10 before
+  production.
 - **Envoy Gateway.** Check live GatewayClass acceptance of the namespaced
   EnvoyProxy reference and the generated Deployment's namespace, PSA
   admission, inherited image digest, Recreate strategy, edge placement,

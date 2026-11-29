@@ -642,6 +642,29 @@ the fix, one more reboot: 0 failed units.
   errors, p50 118 ms, p95 592 ms: **pass** (gate: < 0.1 % errors).
 - SSH to the edge over the tailnet throughout.
 
+### Step 4: Pangolin restarts and restore under probe, 2026-11-29
+
+A 1/s probe of `echo` (local site) and `echo-newt` (Newt site) over the
+public edge with full certificate verification: 1,091 requests, 36 failed,
+all inside the three disruptions below.
+
+- **Backup and clean-PV restore.** Argo CD's automated sync paused (with
+  `selfHeal` it would undo the scale-down), scale to 0, tar the state
+  (2.4 MB, copied to the workstation), move the directory aside, extract
+  into an empty one, scale to 1, sync re-enabled (Synced/Healthy). Admin
+  login, org `pilot`, both sites (Newt `online`), all three resources,
+  `echo-newt` health check `healthy`; Gerbil key and `acme.json` identical
+  (sha256), so no re-issuance. Probe: `000` then `404` for ~9 s while the
+  pod was down and Traefik loaded its routes: **pass**. Manual steps: the
+  sync pause and resume.
+- **(a) SIGKILL of the app process** from the host: same pod UID, only
+  `app`'s `restartCount` moved (0 → 1), 4 failed probes in ~5 s (`500`
+  from badger; limit 2 min): **pass**.
+- **(b) Pod deleted**: new pod, no restarts, ~7 s of failed probes
+  (`000`, then `404`; limit 5 min): **pass**.
+- Afterwards: the state check above passes again, 0 failed units on the
+  edge, no crash loop, no manual action for (a) and (b).
+
 ### E6 baseline: done, 2026-11-29
 
 Minimal Traefik access log on flutterina from 2026-11-22 19:10 UTC (commit
