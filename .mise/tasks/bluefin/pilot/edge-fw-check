@@ -81,6 +81,15 @@ for p in "${_probes[@]}"; do
 done
 wait "$_mon" || true
 
+# Public mode: the Hetzner firewall drops ports it does not open before
+# Cilium sees them. Those are expected `provider` drops: no answer and no
+# Cilium record. Ports the provider opens must still get Cilium's verdict.
+_provider=""
+if [[ "${usage_via:-local}" == public ]]; then
+  _provider="$(HCLOUD_TOKEN="${HCLOUD_TOKEN:-$(fnox get HCLOUD_TOKEN)}" hcloud firewall describe bluefin-pilot -o json \
+    | jq -r '.rules[] | select(.direction == "in" and .port != null) | "\(.port)/\(.protocol)"')"
+fi
+
 echo "== result"
 _fail=0
 printf '%-13s %-9s %-8s %-8s %-8s %s\n' probe port expect reached cilium result
@@ -88,6 +97,9 @@ for p in "${_probes[@]}"; do
   read -r name proto nport _ policy <<< "$p"
   expect=deny
   [[ "$policy" != - ]] && grep -qx "$policy" <<< "$_live" && expect=allow
+  if [[ -n "$_provider" ]] && ! grep -qx "${nport}/${proto}" <<< "$_provider"; then
+    expect=provider
+  fi
   # Verdict lines name the destination as <addr>:<port>; match the port and
   # protocol on the edge's side of the flow.
   lines="$(grep -E -- "-> [0-9.]+:${nport} ${proto}" "${_work}/monitor.log" || true)"
@@ -96,7 +108,8 @@ for p in "${_probes[@]}"; do
   grep -qE "action deny|Policy denied" <<< "$lines" && [[ "$verdict" == none ]] && verdict=deny
   ok=FAIL
   if [[ "$expect" == allow && "${_reached[$name]}" == yes && "$verdict" == allow ]] \
-     || [[ "$expect" == deny && "${_reached[$name]}" == no && "$verdict" == deny ]]; then
+     || [[ "$expect" == deny && "${_reached[$name]}" == no && "$verdict" == deny ]] \
+     || [[ "$expect" == provider && "${_reached[$name]}" == no && "$verdict" == none ]]; then
     ok=pass
   fi
   [[ "$ok" == pass ]] || _fail=1

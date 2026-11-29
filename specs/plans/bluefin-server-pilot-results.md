@@ -559,6 +559,48 @@ and Secure Boot `disabled (unsupported)` unchanged (NVRAM question moot:
 there are no Secure Boot variables), 2 / 2 / 1 failed units (F18). After
 the fix, one more reboot: 0 failed units.
 
+### Step 2: join and network on Hetzner, 2026-11-29
+
+- Node `Ready` with the edge label, `NoSchedule` taint and tailnet
+  InternalIP from its first registration; only Cilium's DaemonSet pods on
+  it. MetalLB speakers run on the two home nodes only, and no address pool
+  exists, so nothing is announced from the edge.
+- Tailnet path to both home nodes **direct** (not relayed), 26-27 ms.
+- **`readyz` from the edge to the API over that path: p50 89 ms, p95 91 ms,
+  p99 113 ms, max 148 ms, 300/300 `200`** (a fresh TLS connection each),
+  against the 500 ms threshold carried from Phase 2 (540 ms over DERP):
+  **pass**.
+- Public side, `edge-fw-check --via public` (now aware of the provider
+  firewall: a port the Hetzner firewall does not open must get no answer
+  and no Cilium record): 443 tcp/udp answered with Cilium `allow`;
+  51820/21820 udp (open at Hetzner, Gerbil policy off) no answer and a
+  Cilium `deny`; tcp/80 and tcp/8080 dropped by Hetzner: **pass**. tcp/22,
+  6443, 6447 and 10250 on the public IPv4: no answer.
+- IPv6: Hetzner routes a /64 to the server but sends no router
+  advertisement, and nothing configures it, so the edge has **no global
+  IPv6 address** (link-local only); the Hetzner firewall applies the same
+  rule set to `::/0`. The sysctl `disable_ipv6` does not reach `enp1s0`
+  (networkd re-enables it per link), so absence of an address is what
+  closes it. **Not probed from outside**: neither the workstation nor
+  flutterina has working public IPv6.
+- Cross-site dataplane (`fixtures/resilience-edge.yaml`: clients on the
+  edge, servers on the home worker): repeated 64 MiB transfers through a
+  Service, checksum match, 8-9 s each (~60 Mbit/s); DNS from an edge pod;
+  pod to tailnet under enforcement (an edge pod reaches the API's `readyz`
+  by tailnet IP and by MagicDNS name). The long-lived TCP stream hung at
+  first: its client started before the server had an endpoint, Cilium
+  dropped the SYN and busybox `nc` waits forever (likely Phase 2's
+  "inconclusive" too); recreated after the server, it streams.
+
+- **10-minute outages on the edge** (restore scheduled on the edge with
+  `systemd-run`): tailnet (`tailscaled` stopped) and whole NIC (`enp1s0`
+  down). Node `Unknown` after ~70 s, **`Ready` again 38 s and 28 s after
+  restore** (threshold 300 s): **pass**. 64 MiB transfers failed while down
+  (empty reads, one cut transfer at the start), never an `ok` with a wrong
+  checksum, and the first transfer after each restore was `ok`. 0 failed
+  units afterwards. Long-lived stream: did not reconnect on its own within
+  the window (open point, as in Phase 2).
+
 ### E6 baseline: done, 2026-11-29
 
 Minimal Traefik access log on flutterina from 2026-11-22 19:10 UTC (commit

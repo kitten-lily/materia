@@ -1,0 +1,143 @@
+# Bluefin pilot (#179) Phase 4 step 2: the Phase 2 resilience fixture
+# (resilience.yaml) with its clients on the EDGE and its servers on the home
+# worker, so the 64 MiB checksummed transfers and the long-lived TCP stream
+# cross the edge's WAN path (Hetzner <-> home over the tailnet). Generated
+# from resilience.yaml: namespace pilot-resilience-edge, clients
+# nodeSelector pilot.bluefin/edge=true plus the edge toleration. Expected
+# blob sha256: head -c 67108864 /dev/zero | sha256sum -> 3b6a07d0d404fab4...
+# The clients tolerate not-ready/unreachable with no time limit, so a
+# 10-minute edge outage does not evict them (bare pods would be lost after
+# the default 300 s). Start order: apply, then recreate longlived-client once
+# the server is Ready: a client that starts first sends its SYN to a Service
+# with no endpoint, Cilium drops it, and busybox nc waits forever.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: pilot-resilience-edge
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: blob-server
+  namespace: pilot-resilience-edge
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: blob-server}
+  template:
+    metadata:
+      labels: {app: blob-server}
+    spec:
+      nodeSelector: {kubernetes.io/hostname: bluefin-pilot-node}
+      containers:
+        - name: server
+          image: registry.k8s.io/e2e-test-images/agnhost:2.53@sha256:99c6b4bb4a1e1df3f0b3752168c89358794d02258ebebc26bf21c29399011a85
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              head -c 67108864 /dev/zero > /tmp/blob
+              while true; do nc -l -p 9000 < /tmp/blob; done
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: blob
+  namespace: pilot-resilience-edge
+spec:
+  selector: {app: blob-server}
+  ports: [{port: 9000, targetPort: 9000}]
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: blob-client
+  namespace: pilot-resilience-edge
+spec:
+  nodeSelector: {pilot.bluefin/edge: "true"}
+  containers:
+    - name: client
+      image: registry.k8s.io/e2e-test-images/agnhost:2.53@sha256:99c6b4bb4a1e1df3f0b3752168c89358794d02258ebebc26bf21c29399011a85
+      command: ["/bin/sh", "-c"]
+      args:
+        - |
+          while true; do
+            t0=$(date +%s)
+            s=$(timeout 120 nc -w 5 blob.pilot-resilience-edge.svc.cluster.local 9000 | sha256sum | cut -c1-16)
+            t=$(( $(date +%s) - t0 ))
+            if [ "$s" = 3b6a07d0d404fab4 ]; then r=ok; else r=FAIL; fi
+            echo "$(date -u +%FT%TZ) $r $s ${t}s"
+            sleep 15
+          done
+  tolerations:
+    - key: pilot.bluefin/edge
+      operator: Equal
+      value: "true"
+      effect: NoSchedule
+    - key: node.kubernetes.io/unreachable
+      operator: Exists
+      effect: NoExecute
+    - key: node.kubernetes.io/not-ready
+      operator: Exists
+      effect: NoExecute
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: longlived-server
+  namespace: pilot-resilience-edge
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: longlived-server}
+  template:
+    metadata:
+      labels: {app: longlived-server}
+    spec:
+      nodeSelector: {kubernetes.io/hostname: bluefin-pilot-node}
+      containers:
+        - name: server
+          image: registry.k8s.io/e2e-test-images/agnhost:2.53@sha256:99c6b4bb4a1e1df3f0b3752168c89358794d02258ebebc26bf21c29399011a85
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              while true; do echo "$(date -u +%FT%TZ) listening"; nc -l -p 9100; echo "$(date -u +%FT%TZ) connection closed"; done
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: longlived
+  namespace: pilot-resilience-edge
+spec:
+  selector: {app: longlived-server}
+  ports: [{port: 9100, targetPort: 9100}]
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: longlived-client
+  namespace: pilot-resilience-edge
+spec:
+  nodeSelector: {pilot.bluefin/edge: "true"}
+  containers:
+    - name: client
+      image: registry.k8s.io/e2e-test-images/agnhost:2.53@sha256:99c6b4bb4a1e1df3f0b3752168c89358794d02258ebebc26bf21c29399011a85
+      command: ["/bin/sh", "-c"]
+      args:
+        - |
+          while true; do
+            echo "$(date -u +%FT%TZ) connecting"
+            while true; do date -u +%FT%TZ; sleep 5; done | nc longlived.pilot-resilience-edge.svc.cluster.local 9100
+            echo "$(date -u +%FT%TZ) connection lost"
+            sleep 5
+          done
+  tolerations:
+    - key: pilot.bluefin/edge
+      operator: Equal
+      value: "true"
+      effect: NoSchedule
+    - key: node.kubernetes.io/unreachable
+      operator: Exists
+      effect: NoExecute
+    - key: node.kubernetes.io/not-ready
+      operator: Exists
+      effect: NoExecute
