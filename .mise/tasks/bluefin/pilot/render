@@ -202,6 +202,44 @@ done
 if [[ "$_vm" == bluefin-pilot-edge ]]; then
   PILOT_EDGE_SYSCTL=$'net.ipv6.conf.all.disable_ipv6 = 1\nnet.ipv6.conf.default.disable_ipv6 = 1\n' \
     yq eval -i '.storage.files += [{"path": "/etc/sysctl.d/60-pilot-edge-noipv6.conf", "mode": 420, "overwrite": true, "contents": {"inline": strenv(PILOT_EDGE_SYSCTL)}}]' "$_bu"
+  # F17: the factory /etc/resolv.conf is resolved's uplink file, which lists
+  # every link's servers with the provider's DHCP resolvers ahead of
+  # MagicDNS. Go programs read it directly (bluefin-cluster join: "lookup
+  # bluefin-pilot-cp.<tailnet> on 185.12.64.2:53: no such host") and stop at
+  # the first NXDOMAIN. The stub (127.0.0.53) routes *.ts.net to MagicDNS.
+  # Pods are unaffected: kubelet uses /run/systemd/resolve/resolv.conf.
+  yq eval -i '.storage.links += [{"path": "/etc/resolv.conf", "target": "../run/systemd/resolve/stub-resolv.conf", "overwrite": true}]' "$_bu"
+  # F18: on a Hetzner vServer, systemd-imds-import.service runs in the
+  # INITRD (cloud detected from DMI), imports the hostname, then fails on a
+  # further metadata request; the booted system inherits the failed state.
+  # That fails systemd-boot-check-no-failures, which on a boot-counted boot
+  # after an OS update means a rollback (F3). The only switches
+  # (systemd.imds=, systemd.imds.import=) are kernel arguments, sealed in
+  # the signed UKI, and a mask in /etc does not reach the initrd. So clear
+  # exactly this unit's inherited failure before the health check runs;
+  # every other failure still counts. The edge's credentials come from the
+  # ESP, never from IMDS.
+  export PILOT_IMDS_RESET
+  PILOT_IMDS_RESET="[Unit]
+Description=Bluefin pilot: clear the initrd IMDS import failure (F18)
+DefaultDependencies=no
+After=sysinit.target
+Before=systemd-boot-check-no-failures.service multi-user.target
+
+[Service]
+Type=oneshot
+# Once per boot (a daemon-reload re-queued it), and \"not loaded\" (already
+# cleared and garbage-collected) is not an error.
+RemainAfterExit=yes
+ExecStart=-/usr/bin/systemctl reset-failed systemd-imds-import.service
+
+[Install]
+WantedBy=multi-user.target
+"
+  yq eval -i '
+    .storage.files += [{"path": "/etc/systemd/system/pilot-imds-reset-failed.service", "mode": 420, "overwrite": true, "contents": {"inline": strenv(PILOT_IMDS_RESET)}}]
+    | .storage.links += [{"path": "/etc/systemd/system/multi-user.target.wants/pilot-imds-reset-failed.service", "target": "/etc/systemd/system/pilot-imds-reset-failed.service", "overwrite": true}]
+  ' "$_bu"
 fi
 
 if [[ "$_topology" == lan ]]; then

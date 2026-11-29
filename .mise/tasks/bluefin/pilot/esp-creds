@@ -70,7 +70,17 @@ trap 'rm -rf -- "$_stage"' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 _key="$(mktemp "${_stage}/.authkey.XXXXXX")"
-pass-cli item view --vault-name bluefin-pilot --item-title "$_item" --field key | tr -d '\r\n' > "$_key"
+# Resolve the title among ACTIVE items only, by item ID: a lookup by title
+# also matches trashed items and returned a trashed, already-rejected key
+# (Phase 4, 2026-11-29), which the node then could not log in with.
+_ids="$(pass-cli item list --vault-name bluefin-pilot 2>/dev/null \
+  | grep -F "]: ${_item} (state=Active)" | sed -E 's/^- \[([^]]+)\]: .*/\1/')"
+case "$(grep -c . <<< "$_ids")" in
+  1) ;;
+  0) echo "error: no active item '${_item}' in the bluefin-pilot vault" >&2; exit 1 ;;
+  *) echo "error: several active items named '${_item}' in the bluefin-pilot vault; keep one" >&2; exit 1 ;;
+esac
+pass-cli item view --vault-name bluefin-pilot --item-id "$_ids" --field key | tr -d '\r\n' > "$_key"
 [[ "$(head -c11 "$_key")" == tskey-auth- ]] || { echo "error: vault item does not contain a Tailscale auth key" >&2; exit 1; }
 
 encode_cred() {
