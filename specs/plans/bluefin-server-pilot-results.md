@@ -665,6 +665,25 @@ all inside the three disruptions below.
 - Afterwards: the state check above passes again, 0 failed units on the
   edge, no crash loop, no manual action for (a) and (b).
 
+### Step 5: Pangolin 48-hour run, started 2026-11-29 18:22 UTC (in progress)
+
+- **Home uplink** over the transfer path itself (blob on the home worker →
+  tailnet → edge → public → workstation): four 1 GiB downloads in 120 s,
+  200-264 Mbit/s, checksums match. Above 170 Mbit/s, so the transfer gate
+  stands unamended.
+- Load from the workstation as transient user units (`systemd-inhibit`
+  against suspend): `edge_load.py requests` at 40 req/s over 240
+  connections to `echo` for 172,800 s, ending 2026-12-01 18:22 UTC; the
+  first minute 40.0 req/s, all `200`. Two 1-hour `transfer` runs, at +15
+  min and +24 h 15 min.
+- Sampling each minute: on the edge `free`, `df`, `/proc/stat` (CPU and
+  steal), the kubepods `memory.events` (OOM kills) and per-container
+  working set from `crictl stats`; on the control plane the edge node's
+  conditions and Warning events (evictions, OOM, pressure). Both as
+  transient timers, logs under `/var/log/pilot-p4-*.log`.
+- The step 2 resilience fixture was removed first: its 64 MiB transfer
+  every 20 s would have added unmetered traffic.
+
 ### E6 baseline: done, 2026-11-29
 
 Minimal Traefik access log on flutterina from 2026-11-22 19:10 UTC (commit
