@@ -483,6 +483,82 @@ Runs on the Phase 2 cluster until step 6 rebuilds it.
 Design: [bluefin-server-pilot-phase4.md](bluefin-server-pilot-phase4.md),
 decisions recorded 2026-11-22.
 
+### Step 1: install on Hetzner, 2026-11-29 (in progress)
+
+Server `bluefin-pilot-edge` created 2026-11-29 08:50 UTC (cpx22, hel1,
+firewall `bluefin-pilot` attached at creation, label `pilot=bluefin`);
+**delete by 2026-12-06 08:50 UTC**. Step 1a facts from Hetzner's rescue
+system (tcp/22 open for the operator's /32 only):
+
+| Fact | Value |
+| --- | --- |
+| Disk | one disk, `sda`, **81,923,145,728 bytes** (76.3 GiB): not 80 GB decimal, so the rehearsal image (80,000,000,000 bytes) was rebuilt at this size |
+| Firmware | UEFI (F1) |
+| TPM | none (`/sys/class/tpm` empty) |
+| Secure Boot | no `SecureBoot` or `SetupMode` variable at all |
+| `zstd` in rescue | yes |
+| Boot order | `Boot0002` (network rescue) first, then the disk (`Boot0001`, auto-created) |
+
+So E2's null-key branch applies (no TPM), and with no Secure Boot
+variables the installed disk's `if-safe` enrolment has nothing to act on.
+
+Install and first boot:
+- Image rebuilt at the disk's exact size, ESP credentials staged, then
+  `hz stream`: full write, sha256 of the disk equal to the image's, GPT
+  verified, tcp/22 rule removed, disk booted: **6 min 55 s** end to end.
+- First boot: repart created the 71 GB root and the B slots; Ignition, the
+  release pin and `tailscaled` ran. `tailscale up` was refused: `invalid
+  key: API key … not valid`. The vault held two items named
+  `tailscale-auth-key`; the lookup by title returned the old, trashed one,
+  not the new key (`pass-cli` title lookups also match trashed items).
+  Fixed from the rescue system: the new key, encrypted the same way, written
+  to the ESP by item ID; the node joined ~60 s after boot. `esp-creds` now
+  resolves titles among active items only and refuses duplicates.
+- `edge-bootstrap --via tailnet` then stalled on the join (F17), and after
+  the fix finished in 37 s: console password, join, Node `Ready` with
+  label, taint and tailnet InternalIP, ESP auth key removed.
+- Step 1c: UEFI 2.70 (Ubuntu EDK II), `Secure Boot: disabled
+  (unsupported)`, entry `bluefin-server-26.11.2506.efi`, root xfs 71 GB,
+  release 26.11.2506, 9 transfers pinned, none `releases/latest`, no TPM,
+  IPv6 off; 3.8 GB RAM, 2.8 GB available after the join; 3.2 GB of / used.
+  Two failed units (F18), cleared.
+
+**F17 — On a cloud node, Go programs resolve MagicDNS names through the
+provider's DNS and fail.** Bluefin's `/etc/resolv.conf` is resolved's
+*uplink* file, listing every link's servers; on Hetzner the DHCP resolvers
+(185.12.64.x) come before MagicDNS. `bluefin-cluster join` (Go) asked
+Hetzner for `bluefin-pilot-cp.<tailnet>`, got NXDOMAIN and retried forever;
+`getent` (nss-resolve) worked, so the tailnet step's own check passed. The
+local VMs never hit it: MagicDNS happens to come first there, and QEMU's DNS
+forwards to the workstation, which resolves MagicDNS itself. Fix: link
+`/etc/resolv.conf` to resolved's stub (`127.0.0.53`), which routes
+`*.ts.net` to MagicDNS; pods are unaffected (kubelet uses
+`/run/systemd/resolve/resolv.conf`). In the edge render; applied by hand on
+the live node. Any production node joined by MagicDNS name needs the same.
+
+**F18 — systemd's IMDS import fails on a Hetzner vServer and would roll back
+every OS update.** `systemd-imds-import.service` starts (cloud detected
+from DMI "Hetzner vServer") and fails: `No IMDS endpoint information
+provided or detected, cannot operate`. It runs **in the initrd** (it
+imports the hostname, then a further metadata request fails), and the
+booted system inherits the failed state, so a mask in `/etc` does nothing
+(tested: still failed after two reboots and a power cycle). The failed unit
+makes `systemd-boot-check-no-failures` fail, which on a boot-counted boot
+after an update is a rollback (F3). The only switches are kernel arguments
+(`systemd.imds=`, `systemd.imds.import=`), sealed in the signed UKI. Fix in
+the edge render: `pilot-imds-reset-failed.service`, a oneshot before the
+health check that runs `systemctl reset-failed` on exactly that unit
+(`RemainAfterExit=yes`, errors ignored: a daemon-reload re-queued it once
+and it then failed on the already-cleared unit). After a reboot: 0 failed
+units, `systemd-boot-check-no-failures` passes. A production cloud node
+needs this or an upstream fix.
+
+Step 1d, before the F18 fix: two reboots back in ~29 s each and a Hetzner
+power-off/power-on in ~49 s, each time Node `Ready`, the stub resolver link
+and Secure Boot `disabled (unsupported)` unchanged (NVRAM question moot:
+there are no Secure Boot variables), 2 / 2 / 1 failed units (F18). After
+the fix, one more reboot: 0 failed units.
+
 ### E6 baseline: done, 2026-11-29
 
 Minimal Traefik access log on flutterina from 2026-11-22 19:10 UTC (commit
