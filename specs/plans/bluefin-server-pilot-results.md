@@ -683,6 +683,19 @@ all inside the three disruptions below.
   transient timers, logs under `/var/log/pilot-p4-*.log`.
 - The step 2 resilience fixture was removed first: its 64 MiB transfer
   every 20 s would have added unmetered traffic.
+- **Transfer 1** (2026-11-29 18:37-19:37 UTC): 105 × 1 GiB, all checksums
+  match, per download 183-335 Mbit/s (median 253), **250 Mbit/s
+  aggregate** over 3,603 s, against 170: **pass**. The request load in that
+  hour: 144,000 requests, all `200`, p50 64 ms, p95 97 ms.
+- At 22.8 h: 3,286,336 requests at 40.0 req/s, one `500`, p50 56 ms, p95
+  59 ms; edge RAM available never below 2,038 of 3,811 MiB (53 %), disk 8 %
+  used, kubepods `oom_kill` 0.
+- The control-plane sampler failed for its first 23 h: under its transient
+  unit `kubectl` had no kubeconfig (`localhost:8080 refused`); fixed
+  2026-11-30 17:12 UTC. The gap was checked after the fact: the edge
+  node's pressure conditions have been `False` since 2026-11-29 10:12 UTC
+  (before the run), and the edge's kubelet and kernel journals show no
+  eviction or OOM since the start.
 
 ### E6 baseline: done, 2026-11-29
 
