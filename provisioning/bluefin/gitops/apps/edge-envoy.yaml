@@ -5,6 +5,10 @@ metadata:
   namespace: argocd
   annotations:
     argocd.argoproj.io/sync-wave: "2"
+    # Gateway API defaults list-item fields (parentRef group/kind, backendRef
+    # weight, the "/" PathPrefix match), which a client-side diff reports as
+    # OutOfSync forever (Hetzner, 2026-12-01). Let the API server diff.
+    argocd.argoproj.io/compare-options: ServerSideDiff=true
   finalizers:
     - resources-finalizer.argocd.argoproj.io
 spec:
