@@ -740,7 +740,7 @@ Deployment, ConfigMap and Secret deleted by hand (not Argo-managed),
 (`hz acme-http-open` + `pilot-edge-acme-http`), then Envoy's Application
 moved into `apps/`.
 
-### Step 3: Envoy arm on Hetzner, 2026-12-01: pass except HTTP/3
+### Step 3: Envoy arm on Hetzner, 2026-12-01: pass (HTTP/3 after F22's fix)
 
 - Argo CD: Healthy, but **OutOfSync** on the Gateway and the three
   HTTPRoutes indefinitely (the rehearsal applied this arm by hand, so it
@@ -764,7 +764,22 @@ moved into `apps/`.
   Traefik served h3 over the same NIC and policy. Envoy Gateway's API does
   not expose those fields; changing them needs an EnvoyPatchPolicy, which
   must be enabled in the Helm-installed controller config (`extensionApis`
-  is empty). Browsers fall back to HTTP/2 when h3 fails. Open (F22).
+  is empty). Browsers fall back to HTTP/2 when h3 fails.
+
+  **F22 — Envoy's QUIC listener needs `prefer_gro`.** Fixed during the
+  48-hour run (19:20 UTC): `extensionApis.enableEnvoyPatchPolicy: true` in
+  the live `envoy-gateway-config` plus a controller restart, then the
+  EnvoyPatchPolicy `pilot-edge-quic-gro` (`workloads/edge-envoy/quic-gro.yaml`)
+  adding `prefer_gro: true` to the `https-quic` listener: Envoy requests
+  GRO itself and splits reads by segment size. `curl --http3-only` 5/5
+  `200` (~86 ms), `rx_datagram_dropped` 0, policy Accepted/Programmed,
+  Argo CD Synced. Envoy swapped the listener in place: the load saw no
+  error. **Not durable:** `bluefin-homelab-apply` re-applies the add-on's
+  ConfigMap with forced server-side apply at every control-plane boot and
+  offers no override for it (only `HOMELAB_<ID>=yes|no`), so after a
+  reboot the policy is no longer accepted and h3 fails again. A production
+  Envoy edge on Bluefin needs an upstream option for the Envoy Gateway
+  config, or a post-apply step owned elsewhere.
 - Active health checks: `echo` healthy over the cross-site path. `transfer`
   failed every check: the shared policy probed `/echo` on the blob server,
   so it served only through Envoy's panic routing. Its own policy now
