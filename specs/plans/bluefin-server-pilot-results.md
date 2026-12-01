@@ -665,7 +665,7 @@ all inside the three disruptions below.
 - Afterwards: the state check above passes again, 0 failed units on the
   edge, no crash loop, no manual action for (a) and (b).
 
-### Step 5: Pangolin 48-hour run, started 2026-11-29 18:22 UTC (in progress)
+### Step 5: Pangolin 48-hour run, 2026-11-29 18:22 to 12-01 18:22 UTC: pass
 
 - **Home uplink** over the transfer path itself (blob on the home worker →
   tailnet → edge → public → workstation): four 1 GiB downloads in 120 s,
@@ -696,6 +696,38 @@ all inside the three disruptions below.
   node's pressure conditions have been `False` since 2026-11-29 10:12 UTC
   (before the run), and the edge's kubelet and kernel journals show no
   eviction or OOM since the start.
+- **Transfer 2** (2026-11-30 18:37-19:38 UTC): 104 × 1 GiB, all checksums
+  match, per download 145-315 Mbit/s (median 243; one below 170), **247
+  Mbit/s aggregate** over 3,624 s: **pass**. Requests in that hour: 144,948,
+  all `200`, p50 66 ms, p95 102 ms.
+- At 29.1 h: 4,183,860 requests at 40.0 req/s, still one `500`; RAM
+  available never below 2,009 MiB (53 %); `oom_kill` 0; 375 control-plane
+  samples since the fix, all conditions clean.
+- **Result over 48 h**: 6,912,000 requests at 40.0 req/s, 6,911,996 `200`,
+  three `500` (single, hours apart: 11-30 00:36, 12-01 09:06 and 17:01) and
+  one 10 s client timeout (12-01 15:11): 0.00006 % against < 0.1 %; p50 56
+  ms, p95 61 ms. No deliberate restarts in the window; all three containers
+  at `restartCount` 0 at the end.
+- Edge over 2,883 minute samples: RAM available never below 1,956 of 3,811
+  MiB (**51 %**, gate ≥ 25 %); disk at most 9 % used; CPU busy median 11 %,
+  p99 70 %, max 75 % (during transfer 2); steal 0.00 % throughout (cpx22's
+  shared vCPU reported none). kubepods `oom_kill` 0; no eviction or pressure
+  line in the kubelet journal, no OOM in the kernel log; node conditions
+  unchanged since before the run (1,512 clean control-plane samples after
+  the fix); 0 failed units. Max working set: app 654 MiB, cilium-agent
+  406, Traefik 119, cilium-envoy 29, Gerbil 10. **Pass** on every
+  criterion.
+- **F21: Pangolin keeps a row per request.** `db.sqlite` grew from 2.3 MB
+  to **1.1 GB** (~160 bytes per request, `requestAuditLog`), and the app's
+  working set climbed with it, fast to ~555 MiB in the first 4 h, then
+  ~2 MiB/h to 648 MiB (anon 628 MiB, file cache 755 MiB at the end).
+  Retention defaults to 7 days per org (`settingsLogRetentionDaysRequest`),
+  so at the pilot's 40 req/s the table would settle near 3.9 GB, above the
+  PV's declared 2 Gi (a local PV does not enforce it). At production's
+  measured mean of 0.15 req/s that is ~90,000 rows, ~15 MB. If Pangolin is
+  kept: size the PV for the retention at the expected rate, or lower the
+  retention, and check whether the app's memory settles once cleanup
+  starts deleting (not reached in 48 h).
 
 ### E6 baseline: done, 2026-11-29
 
