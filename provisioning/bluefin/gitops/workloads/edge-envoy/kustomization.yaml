@@ -6,6 +6,7 @@ resources:
   - certificates.yaml
   - routes.yaml
   - tailnet.yaml
+  - quic-gro.yaml
 generators:
   - secret-generator.yaml
 # KSOPS decrypts the pilot inputs before replacements populate the API objects.

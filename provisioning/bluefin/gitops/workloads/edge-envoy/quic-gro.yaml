@@ -1,0 +1,24 @@
+# F22 (Hetzner, 2026-12-01): with the QUIC listener's defaults, Envoy drops
+# every HTTP/3 datagram ("Dropping truncated UDP packet with size: 2400"):
+# the kernel hands it two GRO-coalesced 1,200-byte QUIC packets in one read,
+# beyond the 1,500-byte max_rx_datagram_size. prefer_gro makes Envoy request
+# GRO itself, read with a large buffer and split by segment size.
+# Envoy Gateway's API has no field for this. EnvoyPatchPolicy must be
+# enabled in envoy-gateway-config (extensionApis.enableEnvoyPatchPolicy),
+# which Bluefin's homelab apply resets at every control-plane boot: set by
+# hand on the pilot, otherwise this policy is not accepted and h3 fails.
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: EnvoyPatchPolicy
+metadata:
+  name: pilot-edge-quic-gro
+  namespace: pilot-edge-envoy
+spec:
+  targetRef: {group: gateway.networking.k8s.io, kind: Gateway, name: pilot-edge}
+  type: JSONPatch
+  jsonPatches:
+  - type: type.googleapis.com/envoy.config.listener.v3.Listener
+    name: pilot-edge-envoy/pilot-edge/https-quic
+    operation:
+      op: add
+      path: /udp_listener_config/downstream_socket_config/prefer_gro
+      value: true
