@@ -729,6 +729,73 @@ all inside the three disruptions below.
   retention, and check whether the app's memory settles once cleanup
   starts deleting (not reached in 48 h).
 
+### Arm switch, 2026-12-01 18:25-18:33 UTC
+
+Per `arms/README.md`: Pangolin's Application moved back to `arms/`, root
+synced, Application deleted with cascade (workload, PVC, PV and the Gerbil
+policy gone; the state directory kept on disk), the Newt fixture's
+Deployment, ConfigMap and Secret deleted by hand (not Argo-managed),
+`ip link del wg0`; afterwards no listener on 443, 80, 3000-3005, 8443,
+51820 or 21820 and no `100.89.128.0/24` route. tcp/80 opened
+(`hz acme-http-open` + `pilot-edge-acme-http`), then Envoy's Application
+moved into `apps/`.
+
+### Step 3: Envoy arm on Hetzner, 2026-12-01: pass except HTTP/3
+
+- Argo CD: Healthy, but **OutOfSync** on the Gateway and the three
+  HTTPRoutes indefinitely (the rehearsal applied this arm by hand, so it
+  never showed). The API server fills defaults into list items
+  (`parentRefs` group/kind, `backendRefs` group/kind/weight, the default
+  `PathPrefix /` match), which a client-side diff reports as drift.
+  `argocd.argoproj.io/compare-options: ServerSideDiff=true` on the
+  Application: Synced within 5 s.
+- **Staging HTTP-01**: one Certificate for `echo` and `transfer`, chain
+  verified against the staging root with hostname checks. **Renewal**: the
+  TLS Secret deleted, cert-manager placed a new order, `valid` over
+  HTTP-01, revision 2 served from outside. tcp/80 then closed at Hetzner
+  and the policy deleted; tcp/80 from outside: no answer. **Pass**.
+- HTTP/2 `200` from outside with `Alt-Svc: h3=":443"`.
+- **HTTP/3: fail.** `curl --http3-only` times out. Envoy counts every
+  datagram in `udp.downstream_rx_datagram_dropped`, and its debug log shows
+  `Dropping truncated UDP packet with size: 2400`: two 1,200-byte QUIC
+  Initials arrive as one UDP GRO-coalesced 2,400-byte read, larger than
+  Envoy's default 1,500-byte `max_rx_datagram_size`. The listener runs on
+  defaults (`downstream_socket_config: {}`, Envoy 1.39.1). Pangolin's
+  Traefik served h3 over the same NIC and policy. Envoy Gateway's API does
+  not expose those fields; changing them needs an EnvoyPatchPolicy, which
+  must be enabled in the Helm-installed controller config (`extensionApis`
+  is empty). Browsers fall back to HTTP/2 when h3 fails. Open (F22).
+- Active health checks: `echo` healthy over the cross-site path. `transfer`
+  failed every check: the shared policy probed `/echo` on the blob server,
+  so it served only through Envoy's panic routing. Its own policy now
+  checks `/data/blob-1g.sha256`: healthy.
+- Listeners: Envoy binds tcp 80, 443, 19001 and 19003 on all addresses
+  and udp/443 (19000 admin on loopback). From outside tcp 22, 80, 111,
+  3205, 4240, 4244, 8080, 9964, 10250, 19000, 19001, 19003 and 30401 give
+  no answer; only tcp/443 answers: **pass**.
+- **Burst**, 680 req/s over 240 connections for 10 s: 6,791 requests, 0
+  errors, p50 53 ms, p95 55 ms (Pangolin: p95 592 ms): **pass**.
+- Tailnet-only route: `bluefin-pilot-gw` serves the home backend's
+  `/hostname` by MagicDNS name from the workstation: **pass**.
+
+### Step 4: Envoy restarts under probe, 2026-12-01: pass
+
+1/s probe of `echo` over the public edge with certificate verification.
+- (a) Proxy pod deleted: 7 failed probes (~7 s, the 5 s drain), new pod,
+  no restarts: **pass**. (b) Controller pod deleted: no failed probe:
+  **pass**.
+- **Control plane stopped 10 minutes** (`vm stop` 18:56:00, `vm start`
+  19:06:03, API ready 19:06:32): 536/536 probes `200` while it was down;
+  all three nodes `Ready` and all ten Applications Synced/Healthy 10 s
+  after the API returned: **pass**.
+
+### Step 5: Envoy 48-hour run, started 2026-12-01 19:07 UTC (in progress)
+
+Same profile and sampling as the Pangolin run (both samplers fixed, new log
+files `pilot-p4-envoy-*.log`): 40 req/s over 240 connections to `echo`
+until 2026-12-03 19:07 UTC; first minute 40.0 req/s, all `200`; 1-hour
+transfers at +15 min and +24 h 15 min.
+
 ### E6 baseline: done, 2026-11-29
 
 Minimal Traefik access log on flutterina from 2026-11-22 19:10 UTC (commit
