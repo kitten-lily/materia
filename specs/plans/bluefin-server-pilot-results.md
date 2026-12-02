@@ -810,6 +810,14 @@ Same profile and sampling as the Pangolin run (both samplers fixed, new log
 files `pilot-p4-envoy-*.log`): 40 req/s over 240 connections to `echo`
 until 2026-12-03 19:07 UTC; first minute 40.0 req/s, all `200`; 1-hour
 transfers at +15 min and +24 h 15 min.
+- **Transfer 1** (2026-12-01 19:22-20:22 UTC): 104 × 1 GiB, all checksums
+  match, per download 147-330 Mbit/s (median 248), **247 Mbit/s
+  aggregate** over 3,617 s: **pass**. Requests in that hour: 144,703, all
+  `200`, p95 102 ms.
+- At 4.1 h: 585,145 requests at 40.0 req/s, all `200`; edge RAM available
+  never below 2,612 of 3,811 MiB (69 %; Envoy's working set 33 MiB against
+  Pangolin's app at 654), disk 9 %, CPU busy median 6 %, max 77 % (during
+  the transfer), `oom_kill` 0; 245 control-plane samples, all clean.
 
 ### E6 baseline: done, 2026-11-29
 
