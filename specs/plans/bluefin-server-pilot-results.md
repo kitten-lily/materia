@@ -818,6 +818,13 @@ transfers at +15 min and +24 h 15 min.
   never below 2,612 of 3,811 MiB (69 %; Envoy's working set 33 MiB against
   Pangolin's app at 654), disk 9 %, CPU busy median 6 %, max 77 % (during
   the transfer), `oom_kill` 0; 245 control-plane samples, all clean.
+- **Transfer 2** (2026-12-02 19:22-20:22 UTC): 98 × 1 GiB, all checksums
+  match, per download 109-316 Mbit/s (median 241), **233 Mbit/s
+  aggregate** over 3,619 s: **pass**. Requests in that hour: 144,767, all
+  `200`, p95 99 ms.
+- At 35.4 h: 5,092,091 requests, all `200`; RAM available never below 2,581
+  MiB (68 %), Envoy's working set at most 34 MiB, disk 9 %, steal 0,
+  `oom_kill` 0; 2,124 control-plane samples, all clean.
 
 ### E6 baseline: done, 2026-11-29
 
