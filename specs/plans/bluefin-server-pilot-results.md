@@ -804,7 +804,7 @@ moved into `apps/`.
   all three nodes `Ready` and all ten Applications Synced/Healthy 10 s
   after the API returned: **pass**.
 
-### Step 5: Envoy 48-hour run, started 2026-12-01 19:07 UTC (in progress)
+### Step 5: Envoy 48-hour run, 2026-12-01 19:07 to 12-03 19:07 UTC: pass
 
 Same profile and sampling as the Pangolin run (both samplers fixed, new log
 files `pilot-p4-envoy-*.log`): 40 req/s over 240 connections to `echo`
@@ -825,6 +825,37 @@ transfers at +15 min and +24 h 15 min.
 - At 35.4 h: 5,092,091 requests, all `200`; RAM available never below 2,581
   MiB (68 %), Envoy's working set at most 34 MiB, disk 9 %, steal 0,
   `oom_kill` 0; 2,124 control-plane samples, all clean.
+- **Result over 48 h**: 6,912,000 requests at 40.0 req/s, **all 6,912,000
+  `200`**: no `5xx`, no connection error (Pangolin: 3 `500` and 1 timeout);
+  p50 54 ms, p95 56 ms (Pangolin: 56 and 61). The edge proxy pod at
+  `restartCount` 0.
+- Edge over 2,894 minute samples: RAM available never below 2,581 of 3,811
+  MiB (**68 %**, gate ≥ 25 %; Pangolin 51 %); disk at most 9 %; CPU busy
+  median 5.6 %, p99 69 %, max 77 % (transfer 1; Pangolin median 11 %);
+  steal 0.00 %. kubepods `oom_kill` 0 (`sock_throttled` stayed at 352, its
+  value before the run); 0 failed units; 2,893 control-plane samples, all
+  conditions clean. Max working set: cilium-agent 403 MiB, Envoy 34,
+  cilium-envoy 30, shutdown-manager 24. **Pass** on every criterion.
+- **F23: the pilot's control plane stalls; the edge rides through.** The
+  Envoy Gateway controller restarted 4 times in the run, the last at
+  2026-12-03 18:22 UTC: it failed to renew its leader lease (`leader
+  election lost`), stopped, and the kubelet killed it on liveness. The
+  kube-controller-manager and scheduler restarted at the same moment.
+  etcd logged 4,348 `took too long` warnings in the 48 h, 1,352 above 1 s
+  and up to 14.7 s, clustered in the transfer hours (whose blob is read
+  from the home node) and 2026-12-03 18:00-19:00 UTC (2,401). The
+  control-plane VM runs on the workstation, which was running builds and
+  test VMs alongside, and the evidence points there: at the end the
+  workstation was 82 % into swap, with 2.8 GiB of the control-plane VM's
+  memory and 1.5 GiB of the worker VM's swapped out on the host. Inside the
+  guest, memory pressure stayed near zero, but IO "full" stall totalled
+  ~2,030 s and steal ~4,470 s. Hour by hour, every hour with stalls also had
+  container or VM starts on the host. The quiet stretch, 2026-12-01 21:00
+  to 12-02 14:00 UTC, logged 6 warnings and none above 1 s, under the
+  same 40 req/s load. Not an Envoy fault and invisible on
+  the data path (no failed request); it repeats step 4's finding that the
+  edge serves through a control-plane outage. Production's control plane
+  runs on server hardware; watch etcd latency there.
 
 ### E6 baseline: done, 2026-11-29
 
