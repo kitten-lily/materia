@@ -7,7 +7,7 @@ After=grimmory-mariadb.service
 [Container]
 ContainerName=db-dump-grimmory
 # Same pin as grimmory-mariadb.container.gotmpl, so Renovate bumps both.
-Image=docker.io/library/mariadb:12.3.4@sha256:627879448e584e4483ca080e2278c504e222324a745185b4e313a4e9a5ae3bba
+Image=docker.io/library/mariadb:13.1.2@sha256:396c449ce655b679f6abca2ecbcf7c2dfe1df233b3f22d83f2db17d5fcd1006c
 Network=newt-net
 # Shared label (:z): both dump units write this volume at the same time.
 Volume=db-dumps.volume:/dumps:z
