@@ -399,6 +399,18 @@ Differences from Phase 4 and how each is handled:
   ISO mount, firewall, console); `mise bluefin:pilot:hz` stays
   Hetzner-only. Write a `hostup` task against their API only if the edge
   moves there for production.
+- **HostUp's MCP server** (noted 2026-12-03; developer.hostup.se guide
+  "Connect an AI app", read the same day): a hosted remote MCP endpoint
+  (Streamable HTTP, OAuth by the account owner, or an API key) covering
+  VPS, DNS, billing and snapshots. Access levels: read only, read and
+  change, or chosen scopes; each connection is a non-expiring key until
+  disconnected; 300 requests per 5 min per key. Purchases, reinstall,
+  restore and cancellation wait for the owner to confirm a link in the
+  panel, but snapshot deletion, VPS rollback, plan upgrades and the
+  irreversible switch to Cloud VPS billing run at once. For the pilot,
+  read only at most (inventory and checks), changes still by hand; the
+  hand-written task or skill, if production moves there, stays the
+  repeatable path, using a key scoped to what it needs.
 
 Steps (Phase 4's, with its thresholds):
 1. Order VPS XS; set boot mode UEFI + TPM 2.0 before the first start;
