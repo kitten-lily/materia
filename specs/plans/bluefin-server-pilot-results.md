@@ -1080,6 +1080,26 @@ old pod); `spec.shutdown.drainTimeout: 5s` brings it to ~7 s.
 
 ## Findings
 
+**F24 — Pilot backups fail on a lost packet across the relayed node link
+(2026-12-03).** The pilot-media backup failed 3 times in ~530 half-hourly
+runs: 12-01 14:00 and 16:00 UTC in the `dump` init container
+(`could not translate host name "mediamanager-postgres"`, after 12-20 s,
+unanswered queries rather than a missing Service), and 11-23 02:00 in
+`restic` (`dial tcp` to the REST server: `i/o timeout` for 14 min). Each
+next run passed, so the cost was a 30-minute gap. Cause: the two local VMs
+reach each other only through Tailscale's public DERP relay (`ams`, ~49 ms;
+`MappingVariesByDestIP: true` behind QEMU user-net, Phase 2 step 3a, still
+true on 2026-12-03), and one CoreDNS replica and the REST server sit on the
+worker while the backup pod runs on the control plane; with relay latency
+and the host stalls of F23, a lookup or connection occasionally drops. The
+dump makes one attempt and the Job had `backoffLimit: 0`, so one lost
+packet failed the run. The 11-23 case is less certain (tailscaled shows
+endpoint churn then, nothing conclusive, and it predates later host
+firewall fixes). Fixed: `backoffLimit: 2`, each retry a fresh pod that
+dumps again, keeping the freshness guard. Production differs (bow is the
+control plane, the edge has a direct path); a bridged network for the local
+VMs would remove the cause and is worth weighing before Phase 5.
+
 **F13 — A locked root refuses SSH keys.** Root ships as `!unprovisioned`
 and Bluefin's sshd runs without PAM, so with no password credential every
 key login is refused, on the user-net forward and the tailnet alike. A
