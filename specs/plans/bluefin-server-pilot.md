@@ -410,16 +410,33 @@ Steps (Phase 4's, with its thresholds):
 2. Join and network as Phase 4 step 2, including the public-side
    `edge-fw-check --via public` and the `readyz` p95 over the path used.
    Record the tailnet path to the home nodes (Stockholm vs hel1).
-3. Both arms as Phase 4 step 3 (Pangolin first), with
-   `edge-pangolin-setup --newt` and the staging ACME flows.
+3. The Envoy arm as Phase 4 step 3, with the HTTP-01 staging flow
+   (amended 2026-12-03: Envoy was chosen in Phase 4, so no Pangolin arm).
 4. Restarts and restore as Phase 4 step 4.
-5. The 48-hour run at the E6 profile for **one** arm: the one chosen from
-   Phase 4, unless the operator asks for both. The capacity verdict is for
-   the VPS XS (shared vCPU of unstated type; sample `%steal`).
+5. The 48-hour run at the E6 profile for the Envoy arm. The capacity
+   verdict is for the VPS XS (shared vCPU of unstated type; sample
+   `%steal`).
+
+**cx23 check (added 2026-12-03).** The other production candidate is a
+Hetzner cx23 (2 shared vCPU, 4 GB, 40 GB, €6.86/month gross, flutterina's
+type), against the VPS XS's ≈ €6.13. The cpx22's edge used 1.2 GiB of
+4 GB, so RAM fits on both; the open question is CPU: transfers took ~67 %
+of the cpx22's two AMD Genoa vCPUs, and neither candidate's vCPUs have been
+measured. On a fresh cx23 (hourly billing, Phase 4 tooling; the cpx22's
+80 GB disk cannot shrink to 40 GB, so no rescale), run the Envoy arm's
+Phase 4 step 3 (including the 680 req/s burst) and one 1-hour transfer,
+sampling `%steal`; extend to the 48-hour run if either is close to a gate.
+Delete the cpx22 first: one paid pilot VM at a time.
+
+Traffic: flutterina moved 22 GB out and 21 GB in during the first days of
+its December billing period (read 2026-12-03), roughly 200–400 GB a month,
+inside the VPS XS's 2 TB. Remote Jellyfin streaming is what would consume
+it; confirm how HostUp counts (in, out, or both).
 
 Exit: a provider comparison for the final report (install path, recovery,
-firewall model, tailnet path and latency to home, capacity, monthly cost),
-plus the same pass/fail per step as Phase 4.
+firewall model, tailnet path and latency to home, capacity, transfer
+throughput, monthly cost) between the VPS XS and the cx23, and the choice
+of production edge VPS, plus the same pass/fail per step as Phase 4.
 
 ## Phase 5 — Updates, failures and recovery
 

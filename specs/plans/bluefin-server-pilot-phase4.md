@@ -15,6 +15,23 @@ transfer gate to the measured home uplink if it is below 170 Mbit/s; every
 other recommendation (E1–E3, E5, E7–E10) as written. Nothing here is
 deployed and no paid resource exists.
 
+**Arm decided 2026-12-03** (operator): **Envoy Gateway + cert-manager**
+replaces Pangolin at the edge, as the
+[ingress investigation](bluefin-edge-ingress-investigation.md) recommended.
+Both arms passed every gate on the cpx22 ([results](bluefin-server-pilot-results.md),
+steps 3–5). Envoy had no failed request in 48 h (Pangolin: 4), a 34 MiB
+working set (Pangolin's app: 654 MiB and growing, F21), half the CPU,
+routes in git, and it served through a 10-minute control-plane outage
+(step 4) and the stalls of F23. Before production:
+- Make F22's HTTP/3 fix durable (#227): `enableEnvoyPatchPolicy` in the
+  Envoy Gateway values that `bluefin-homelab-apply` renders, not only the
+  live controller config.
+- Replace what Pangolin did: health checks become Envoy active health
+  checks plus an outside probe (Beszel); Media Manager, the only SSO app,
+  moves to the tailnet-only tier; there is no dashboard.
+- Production's edge VPS is chosen in Phase 4b: a HostUp VPS XS or a
+  Hetzner cx23 (flutterina's type), both cheaper than the cpx22.
+
 ## Starting point (2026-11-22)
 
 - Cluster: `bluefin-pilot-cp` + `bluefin-pilot-node` on melog, joined only
@@ -377,11 +394,10 @@ floating IP or a cpx32 each need their own confirmation.
   exercise. The configured PV capacity is a binding value and needs host
   free space. Check the Gerbil pilot CIDR against existing routes before
   assigning it.
-- **Gerbil's /24 if Pangolin wins.** Gerbil's default `100.89.128.0/24`
-  lies inside the tailnet's 100.64.0.0/10; no tailnet address uses it on
-  Hetzner (step 3), but the coordination server could assign one. If the
-  pilot keeps Pangolin, move Gerbil to a range outside 100.64.0.0/10 before
-  production.
+- **Gerbil's /24 if Pangolin wins.** Moot since Envoy was chosen
+  (2026-12-03). Gerbil's default `100.89.128.0/24` lies inside the
+  tailnet's 100.64.0.0/10; no tailnet address used it on Hetzner (step 3),
+  but the coordination server could assign one.
 - **Envoy Gateway.** Check live GatewayClass acceptance of the namespaced
   EnvoyProxy reference and the generated Deployment's namespace, PSA
   admission, inherited image digest, Recreate strategy, edge placement,
