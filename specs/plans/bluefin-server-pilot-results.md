@@ -15,7 +15,7 @@ v26.11.1701 evidence below is kept as the record of the first verification.
 | 2 — Host VPN + cross-site networking | **pass** 2026-11-21, except `readyz` p95 (540 ms over DERP vs 500 ms), deferred to Phase 4 by decision | below |
 | 3 — Persistent services as Kubernetes workloads | **pass** 2026-11-22: steps 0–6 all pass; step 1's push-to-rollout passes only with tuned polling (miss at the template's 412 s); findings F7–F11 | below |
 | 4 — Hetzner edge worker | **pass** 2026-12-03: both arms pass steps 3–5 on the cpx22 (F19–F23); **Envoy chosen** (operator, 2026-12-03); server deleted 2026-12-03 | below |
-| 4b — Edge on a hostup.se VPS XS | planned 2026-11-23, after Phase 4; amended 2026-12-03 to the Envoy arm only, plus a Hetzner cx23 check | |
+| 4b — Edge on a hostup.se VPS XS | planned 2026-11-23, after Phase 4; amended 2026-12-03 to the Envoy arm only, compared against the cpx22 (a cx23 check was dropped: no UEFI, F1) | |
 | 5 — Updates, failures, recovery | not started | |
 | 6 — Krytis runner (optional) | not started | |
 
@@ -1289,6 +1289,10 @@ Consequences:
   flutterina's current box.
 - Secure Boot is off on Hetzner. Phase 1 step 2 already treats an insecure
   exception as a provider constraint; record it as such.
+- Rechecked 2026-12-03, when cx23 was orderable again: a fresh cx23 in
+  hel1 booted its rescue system under BIOS (no `/sys/firmware/efi`, no
+  `SecureBoot` or `SetupMode` variable; disk 40,961,572,864 bytes) and was
+  deleted without an install. CX still cannot run Bluefin.
 - Not Bluefin-specific: CX types are currently unorderable. A
   delete-and-recreate of flutterina (as opposed to `hz:rebuild`, which keeps
   the server) would have to move to another type.

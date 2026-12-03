@@ -429,16 +429,14 @@ Steps (Phase 4's, with its thresholds):
    verdict is for the VPS XS (shared vCPU of unstated type; sample
    `%steal`).
 
-**cx23 check (added 2026-12-03).** The other production candidate is a
-Hetzner cx23 (2 shared vCPU, 4 GB, 40 GB, €6.86/month gross, flutterina's
-type), against the VPS XS's ≈ €6.13. The cpx22's edge used 1.2 GiB of
-4 GB, so RAM fits on both; the open question is CPU: transfers took ~67 %
-of the cpx22's two AMD Genoa vCPUs, and neither candidate's vCPUs have been
-measured. On a fresh cx23 (hourly billing, Phase 4 tooling; the cpx22's
-80 GB disk cannot shrink to 40 GB, so no rescale), run the Envoy arm's
-Phase 4 step 3 (including the 680 req/s burst) and one 1-hour transfer,
-sampling `%steal`; extend to the 48-hour run if either is close to a gate.
-Delete the cpx22 first: one paid pilot VM at a time.
+**cx23 ruled out (2026-12-03).** A cx23 check was added this morning and
+dropped the same day: CX types boot SeaBIOS, and Bluefin boots only under
+UEFI (F1, results). A fresh cx23 in hel1 confirmed it in the rescue system
+(`firmware: BIOS`, no EFI variables) and was deleted without an install.
+The Hetzner option for a Bluefin edge is the **cpx22** (€20.61/month
+gross), which already passed Phase 4; the cpx12 was ruled out on CPU. So
+the VPS XS (≈ €6.13) is compared against the cpx22's Phase 4 results, with
+nothing further to run on Hetzner.
 
 Traffic: flutterina moved 22 GB out and 21 GB in during the first days of
 its December billing period (read 2026-12-03), roughly 200–400 GB a month,
@@ -447,7 +445,7 @@ it; confirm how HostUp counts (in, out, or both).
 
 Exit: a provider comparison for the final report (install path, recovery,
 firewall model, tailnet path and latency to home, capacity, transfer
-throughput, monthly cost) between the VPS XS and the cx23, and the choice
+throughput, monthly cost) between the VPS XS and the cpx22, and the choice
 of production edge VPS, plus the same pass/fail per step as Phase 4.
 
 ## Phase 5 — Updates, failures and recovery

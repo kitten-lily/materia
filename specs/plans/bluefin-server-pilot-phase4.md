@@ -29,8 +29,8 @@ routes in git, and it served through a 10-minute control-plane outage
 - Replace what Pangolin did: health checks become Envoy active health
   checks plus an outside probe (Beszel); Media Manager, the only SSO app,
   moves to the tailnet-only tier; there is no dashboard.
-- Production's edge VPS is chosen in Phase 4b: a HostUp VPS XS or a
-  Hetzner cx23 (flutterina's type), both cheaper than the cpx22.
+- Production's edge VPS is chosen in Phase 4b: a HostUp VPS XS, or the
+  cpx22 if the VPS XS fails (a cx23 cannot boot Bluefin: SeaBIOS, F1).
 
 ## Starting point (2026-11-22)
 
