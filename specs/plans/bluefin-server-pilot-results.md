@@ -14,7 +14,7 @@ v26.11.1701 evidence below is kept as the record of the first verification.
 | 1 — Local control plane + worker | **pass** 2026-11-20 | below |
 | 2 — Host VPN + cross-site networking | **pass** 2026-11-21, except `readyz` p95 (540 ms over DERP vs 500 ms), deferred to Phase 4 by decision | below |
 | 3 — Persistent services as Kubernetes workloads | **pass** 2026-11-22: steps 0–6 all pass; step 1's push-to-rollout passes only with tuned polling (miss at the template's 412 s); findings F7–F11 | below |
-| 4 — Hetzner edge worker | **pass** 2026-12-03: both arms pass steps 3–5 on the cpx22 (F19–F23); **Envoy chosen** (operator, 2026-12-03); teardown due 2026-12-06 08:50 UTC | below |
+| 4 — Hetzner edge worker | **pass** 2026-12-03: both arms pass steps 3–5 on the cpx22 (F19–F23); **Envoy chosen** (operator, 2026-12-03); server deleted 2026-12-03 | below |
 | 4b — Edge on a hostup.se VPS XS | planned 2026-11-23, after Phase 4; amended 2026-12-03 to the Envoy arm only, plus a Hetzner cx23 check | |
 | 5 — Updates, failures, recovery | not started | |
 | 6 — Krytis runner (optional) | not started | |
@@ -856,6 +856,18 @@ transfers at +15 min and +24 h 15 min.
   the data path (no failed request); it repeats step 4's finding that the
   edge serves through a control-plane outage. Production's control plane
   runs on server hardware; watch etcd latency there.
+
+### Step 6: cleanup, 2026-12-03 19:45 UTC
+
+Evidence exported first (edge and control-plane sample logs, the edge's
+journal, etcd's slow-request lines; kept locally under
+`~/.cache/bluefin-pilot/evidence/phase4/`). `hz delete --confirm` deleted
+the server and the rescue SSH key (no tcp/22 or tcp/80 rule was open);
+`hcloud {server,primary-ip,ssh-key,volume,floating-ip} list -l
+pilot=bluefin` empty; the `bluefin-pilot` firewall stays until the pilot
+ends. Node `bluefin-pilot-edge` deleted from the cluster. The edge's
+tailnet device, its spent auth key and the `*.pilot` DNS record are
+removed by the operator in the admin consoles.
 
 ### E6 baseline: done, 2026-11-29
 
