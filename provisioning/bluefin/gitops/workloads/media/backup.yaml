@@ -24,7 +24,10 @@ spec:
   failedJobsHistoryLimit: 3
   jobTemplate:
     spec:
-      backoffLimit: 0
+      # Two retries, each a fresh pod that dumps again, so the freshness
+      # guard holds: a lost DNS lookup or connection across the relayed
+      # node link failed whole runs with no retry (F24, 2026-12-03).
+      backoffLimit: 2
       activeDeadlineSeconds: 3600
       template:
         spec:
