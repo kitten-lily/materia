@@ -97,6 +97,9 @@ _left="$(node 'rm -f /boot/loader/credentials/pilot.tailscale-authkey.cred && sy
 while IFS= read -r f; do
   case "$f" in
     ignition.config.cred|passwd.hashed-password.root.cred|firstboot.locale.cred|firstboot.keymap.cred|firstboot.timezone.cred) ;;
+    # systemd's own TPM state on a node with a TPM (HostUp, Phase 4b):
+    # the NvPCR anchor and pcrlock policy, per machine ID, no pilot secret.
+    nvpcr-anchor.*.cred|pcrlock.*.cred) ;;
     *) echo "error: unexpected ESP credential left: ${f}" >&2; exit 1 ;;
   esac
 done <<< "$_left"
