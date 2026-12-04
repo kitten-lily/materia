@@ -15,7 +15,7 @@ v26.11.1701 evidence below is kept as the record of the first verification.
 | 2 — Host VPN + cross-site networking | **pass** 2026-11-21, except `readyz` p95 (540 ms over DERP vs 500 ms), deferred to Phase 4 by decision | below |
 | 3 — Persistent services as Kubernetes workloads | **pass** 2026-11-22: steps 0–6 all pass; step 1's push-to-rollout passes only with tuned polling (miss at the template's 412 s); findings F7–F11 | below |
 | 4 — Hetzner edge worker | **pass** 2026-12-03: both arms pass steps 3–5 on the cpx22 (F19–F23); **Envoy chosen** (operator, 2026-12-03); server deleted 2026-12-03 | below |
-| 4b — Edge on a hostup.se VPS XS | in progress: step 1 **pass** 2026-12-04 after F25 (slow first-boot discard; worked around), TPM 2.0, direct tailnet path 14 ms; Envoy arm only, compared against the cpx22 (a cx23 check was dropped: no UEFI, F1) | below |
+| 4b — Edge on a hostup.se VPS XS | in progress: steps 1-4 **pass** 2026-12-04, 48-hour run until 12-06 08:22 UTC (step 1 after F25: slow first-boot discard, worked around); TPM 2.0; direct tailnet path 14 ms, `readyz` p95 51 ms; Envoy arm only, compared against the cpx22 (a cx23 check was dropped: no UEFI, F1) | below |
 | 5 — Updates, failures, recovery | not started | |
 | 6 — Krytis runner (optional) | not started | |
 
@@ -1134,6 +1134,104 @@ After boot:
   userspace.
 - Tailnet path to the home nodes: **direct**, 14 ms to both the control
   plane and the worker (`tailscale ping`).
+
+### Step 2: join and network on HostUp, 2026-12-04 — pass
+
+- Node `Ready` with the edge label, `NoSchedule` taint and tailnet
+  InternalIP; only Cilium's DaemonSet pods on it.
+- Tailnet path to both home nodes **direct**, 14 ms (cpx22: 26-27 ms);
+  `netcheck`: UDP yes, `MappingVariesByDestIP: false`, nearest DERP
+  Helsinki.
+- **`readyz` from the edge to the API: p50 49 ms, p95 51 ms, p99 56 ms,
+  max 71 ms, 300/300 `200`** (cpx22: p95 91 ms; threshold 500 ms): **pass**.
+- Public side, `edge-fw-check --via public --provider-ports` (new flag: the
+  HostUp firewall's open ports given by hand, here the Phase 0 set plus
+  tcp/80, which the operator had opened for step 3): 443 tcp/udp answered
+  with Cilium `allow`; 51820/21820 udp and tcp/80 no answer and a Cilium
+  `deny`; tcp/8080 dropped by the provider: **pass**. tcp 22, 2379, 6443,
+  6447 and 10250 on the public IPv4: no answer.
+- IPv6: HostUp sends router advertisements (a default route via a
+  link-local gateway appears) but no prefix with "Enable IPv6" off, so the
+  edge has **no global IPv6 address**; not probed from outside (no public
+  IPv6 here either).
+- Cross-site dataplane (`fixtures/resilience-edge.yaml`): 64 MiB
+  transfers through a Service, checksum match, 7-8 s each (~70 Mbit/s;
+  cpx22 8-9 s); DNS from an edge pod; pod to tailnet (`readyz` `200` by
+  tailnet IP and MagicDNS name); long-lived stream up.
+- **10-minute outages** (restore scheduled on the edge with `systemd-run`),
+  run twice:
+  - Run 1: node `Unknown` after 56 s, `Ready` again 35 s (tailnet) and
+    5 s (NIC) after restore, but transfers never resumed. Not the edge:
+    the fixture's busybox `nc -l` server sat on a half-open connection
+    from a client lost mid-outage (`ESTABLISHED`, nothing to send, no
+    keepalive) and accepted no one else, so even a pod on the home worker
+    got 0 bytes; the edge pod's SYNs were traced arriving at the server
+    pod, and no Cilium drop on either node. The server now runs under
+    `timeout 150` (both resilience fixtures).
+  - **Run 2: node `Unknown` after 46 s; `Ready` again 55 s (tailnet) and
+    9 s (NIC) after restore (threshold 300 s); first good transfer 14 s
+    and 30 s after restore. 18 good, 60 empty reads (all inside the
+    outages), 0 wrong checksums. The long-lived TCP stream survived both
+    outages without reconnecting** (Phase 2's "inconclusive" settled for
+    this path). 0 failed units on the edge: **pass**.
+
+### Step 3: Envoy arm on HostUp, 2026-12-04 — pass
+
+- Argo CD: `pilot-edge-envoy` created from `gitops/arms/edge-envoy.yaml`
+  with `kubectl apply` (the signing key was out of reach, so no commit
+  moved the file into `apps/`; root pruning is off, so the result is the
+  same Application). Synced/Healthy in under a minute; both Gateways
+  programmed.
+- **Staging HTTP-01** (tcp/80 opened in the HostUp panel by the operator,
+  `pilot-edge-acme-http` applied): one Certificate for `echo` and
+  `transfer`, Ready within 49 s, issued by `(STAGING) Dastardly Durum
+  YR1`, chain verified against the staging root with hostname checks.
+  **Renewal**: TLS Secret deleted, a new order `valid` 14 s later,
+  revision 2 served from outside (new serial). The Cilium policy was then
+  deleted; tcp/80 from outside: no answer. **Pass**.
+- HTTP/2 `200` with `Alt-Svc: h3=":443"`; **HTTP/3 5/5 `200`** (50-100 ms):
+  F22's `prefer_gro` patch policy still applies (the control plane has not
+  rebooted since 12-01). `transfer` serves the blob's checksum file `200`.
+- Listeners: Envoy binds tcp 80, 443, 19001, 19003 and udp/443 (19000 on
+  loopback); envoy-gateway 19002; a Cilium NodePort 32185. From outside
+  tcp 22, 80, 111, 3205, 4240, 4244, 8080, 9964, 10250, 19000-19003,
+  30401 and 32185 give no answer; only tcp/443 answers: **pass**.
+- **Burst**, 680 req/s over 240 connections for 10 s: 6,793 requests, 0
+  errors, **p50 29 ms, p95 79 ms** (cpx22: p50 53 ms, p95 55 ms; the
+  operator is nearer Stockholm than Helsinki, the tail is longer): **pass**.
+- Tailnet-only route: `bluefin-pilot-gw` serves the home backend's
+  `/hostname` by MagicDNS name from the workstation: **pass**.
+- tcp/80 removed from the HostUp panel by the operator afterwards.
+
+### Step 4: Envoy restarts under probe, 2026-12-04 — pass
+
+1/s probe of `echo` over the public edge with certificate verification:
+995 probes, 7 failed, all in (a).
+- (a) Proxy pod deleted: 7 failed probes (~7 s; the replacement waited
+  for the old pod's host ports, one `FailedScheduling` event), new pod,
+  no restarts: **pass**. (b) Controller pod deleted: no failed probe:
+  **pass**.
+- **Control plane stopped 10 minutes** (`vm stop` 08:05:10, `vm start`
+  08:15:13, API ready 08:15:50): **604/604 probes `200`** while it was
+  down; all three nodes `Ready` and all ten Applications Synced/Healthy
+  right after: **pass**.
+- F22 seen again: `bluefin-homelab-apply` finished at 08:20 and reset
+  `extensionApis` to `{}`. The patch policy stayed Accepted until the next
+  controller restart, so the live edit was repeated (flag set, controller
+  restarted): policy Accepted, HTTP/3 `200`. #227 stays the durable fix.
+
+### Step 5: Envoy 48-hour run, started 2026-12-04 08:22 UTC (in progress)
+
+As Phase 4's: `edge_load.py requests` at 40 req/s over 240 connections to
+`echo` for 172,800 s (ends 2026-12-06 08:22 UTC), the first minute 40.0
+req/s, all `200`; two 1-hour `transfer` runs at +15 min and +24 h 15 min;
+per-minute samples on the edge (`/var/log/pilot-p4b-sample.log`: memory,
+disk, `/proc/stat` incl. steal, kubepods OOM events, per-container working
+set) and on the control plane (`/var/log/pilot-p4b-node.log`: the edge
+node's conditions and Warning events). The resilience fixture was removed
+first. The workstation started the run with 11.6 of 15.6 GiB swap in use,
+the F23 condition; stalls on the control plane would show in its etcd
+log, not on the edge.
 
 ## Findings
 
