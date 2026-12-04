@@ -15,7 +15,7 @@ v26.11.1701 evidence below is kept as the record of the first verification.
 | 2 — Host VPN + cross-site networking | **pass** 2026-11-21, except `readyz` p95 (540 ms over DERP vs 500 ms), deferred to Phase 4 by decision | below |
 | 3 — Persistent services as Kubernetes workloads | **pass** 2026-11-22: steps 0–6 all pass; step 1's push-to-rollout passes only with tuned polling (miss at the template's 412 s); findings F7–F11 | below |
 | 4 — Hetzner edge worker | **pass** 2026-12-03: both arms pass steps 3–5 on the cpx22 (F19–F23); **Envoy chosen** (operator, 2026-12-03); server deleted 2026-12-03 | below |
-| 4b — Edge on a hostup.se VPS XS | planned 2026-11-23, after Phase 4; amended 2026-12-03 to the Envoy arm only, compared against the cpx22 (a cx23 check was dropped: no UEFI, F1) | |
+| 4b — Edge on a hostup.se VPS XS | in progress: step 1 **pass** 2026-12-04 after F25 (slow first-boot discard; worked around), TPM 2.0, direct tailnet path 14 ms; Envoy arm only, compared against the cpx22 (a cx23 check was dropped: no UEFI, F1) | below |
 | 5 — Updates, failures, recovery | not started | |
 | 6 — Krytis runner (optional) | not started | |
 
@@ -1078,7 +1078,80 @@ old pod); `spec.shutdown.drainTimeout: 5s` brings it to ~7 s.
   edge and the `*.pilot` record), the 48-hour run, and the public-side
   probes; all on Hetzner.
 
+## Phase 4b — 2026-12-03/04 (in progress)
+
+HostUp VPS XS (Älvsjö, Stockholm), Envoy arm only, compared against the
+cpx22's Phase 4 results (a cx23 cannot boot Bluefin, F1). Panel by hand:
+boot mode UEFI + TPM 2.0 set before the first start; provider firewall on
+with the Phase 0 set (tcp/443, udp/443, udp/51820, udp/21820, udp/41641,
+icmp) plus tcp/22 for the operator's /32 during the install; IPv6 not
+enabled.
+
+### Step 1: install and first boot, 2026-12-03/04 — pass, after F25
+
+Rescue: netboot.xyz (it started under UEFI), then System Rescue 13.03 with
+its "rootpass" menu toggle (sshd up, one-time password shown on the
+console); the pilot rescue key was installed over that password.
+
+| | VPS XS |
+| --- | --- |
+| Disk | one disk, `sda` (virtio-scsi behind a PCI bridge), **53,687,091,200 bytes** (50 GiB exactly) |
+| Firmware | UEFI 2.70, Proxmox distribution of EDK II |
+| TPM | **TPM 2.0** (`tpm0`) |
+| Secure Boot | `SecureBoot` 0, `SetupMode` 1 |
+| `zstd` in rescue | yes |
+| CPU, RAM | 2 × AMD EPYC-Rome (KVM), 3.8 GiB |
+
+Install: image built locally at the disk's exact size, ESP credentials
+staged (auth key from a fresh vault item), then the `hz stream` steps by
+hand over the rescue SSH: full `zstd | dd` write in 242 s, sha256 of the
+disk equal to the image's, `sfdisk --verify` clean.
+
+First boot failed (F25): the initrd timed out waiting for
+`/dev/gpt-auto-root` at 90 s while repart was still discarding the new
+root partition, and the failure handler's reboot killed repart before it
+wrote the partition table, so every boot started over. A local boot of
+the same image with swtpm, fresh Setup-Mode OVMF variables and
+virtio-scsi passed, which ruled out the TPM. Worked around for this boot
+with a second `options` line on the loader entry
+(`systemd.default_device_timeout_sec=900`; Secure Boot is off, so
+systemd-stub accepts a loader command line); repart then finished at
+~100 s (partition 5's discard alone ~88 s) and the boot went on. Both
+debug `options` lines were removed after the join.
+
+After boot:
+- `edge-bootstrap --via tailnet`: console password, join, Node `Ready`
+  with label, taint and tailnet InternalIP, ESP auth key removed. Its ESP
+  check stopped on two files the cpx22 never had,
+  `nvpcr-anchor.<machine-id>.cred` and `pcrlock.<machine-id>.cred`:
+  systemd's own TPM state on a node with a TPM, no pilot secret. The check
+  now allows both patterns.
+- Step 1c: `bootctl`: Secure Boot `disabled (setup)` (no keys enrolled,
+  F4 holds), TPM2 support yes, measured UKI and OS yes; release
+  26.11.2506, 12 transfers, none `releases/latest`; root `/dev/sda6` xfs
+  44.7 G, 2.7 G used; IPv6 off; 0 failed units; 2.8 GiB available after
+  the join. Boot: 2.5 s kernel, 1 min 39 s initrd (repart), 51 s
+  userspace.
+- Tailnet path to the home nodes: **direct**, 14 ms to both the control
+  plane and the worker (`tailscale ping`).
+
 ## Findings
+
+**F25 — On HostUp, first-boot repart outlasts the initrd's 90 s wait for
+the root device, and the node boot-loops.** Bluefin's repart definitions
+create the B slots and a root partition filling the disk on first boot,
+and repart discards each new partition before writing. HostUp's virtual
+disk discards slowly: 2 GiB in 3 s, the 44.7 GiB root in ~88 s. systemd's
+default device timeout (90 s) for `/dev/gpt-auto-root` runs out first;
+Bluefin's failure handler reboots and kills repart, which writes the
+partition table last, so nothing is kept and every boot fails the same
+way. Workaround on a node with Secure Boot off: a loader-entry `options`
+line with `systemd.default_device_timeout_sec=900` for the first boot
+only (later boots find root at once). Upstream candidates (not filed;
+the operator decides): a longer device timeout for gpt-auto-root while
+repart runs, or `--discard=no` / a time limit on repart's discard of a
+fresh partition. A provider with slow discard and Secure Boot on would
+need the fix in the image.
 
 **F24 — Pilot backups fail on a lost packet across the relayed node link
 (2026-12-03).** The pilot-media backup failed 3 times in ~530 half-hourly
