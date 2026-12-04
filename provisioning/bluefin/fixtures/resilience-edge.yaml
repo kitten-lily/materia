@@ -36,7 +36,10 @@ spec:
           args:
             - |
               head -c 67108864 /dev/zero > /tmp/blob
-              while true; do nc -l -p 9000 < /tmp/blob; done
+              # timeout: a client lost mid-outage leaves nc on a half-open
+              # connection forever (no keepalive), refusing every later client
+              # (Phase 4b, 2026-12-04). A transfer takes ~8 s.
+              while true; do timeout 150 nc -l -p 9000 < /tmp/blob; done
 ---
 apiVersion: v1
 kind: Service
