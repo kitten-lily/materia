@@ -3,6 +3,7 @@
 
 #USAGE flag "--via <path>" default="local" help="local (rehearsal VM, workstation loopback forwards) or public (the edge's public IPv4, needs --host)"
 #USAGE flag "--host <ipv4>" help="public: the edge's public IPv4 address"
+#USAGE flag "--provider-ports <list>" help="public: ports the provider firewall opens, as space-separated port/proto (HostUp, Phase 4b); default: read Hetzner's bluefin-pilot firewall"
 #USAGE flag "--keep" help="leave the listener pod running afterwards"
 
 # Design: specs/plans/bluefin-server-pilot-phase4.md (E3). Applies
@@ -85,7 +86,9 @@ wait "$_mon" || true
 # Cilium sees them. Those are expected `provider` drops: no answer and no
 # Cilium record. Ports the provider opens must still get Cilium's verdict.
 _provider=""
-if [[ "${usage_via:-local}" == public ]]; then
+if [[ "${usage_via:-local}" == public && -n "${usage_provider_ports:-}" ]]; then
+  _provider="$(tr ' ' '\n' <<< "$usage_provider_ports" | grep .)"
+elif [[ "${usage_via:-local}" == public ]]; then
   _provider="$(HCLOUD_TOKEN="${HCLOUD_TOKEN:-$(fnox get HCLOUD_TOKEN)}" hcloud firewall describe bluefin-pilot -o json \
     | jq -r '.rules[] | select(.direction == "in" and .port != null) | "\(.port)/\(.protocol)"')"
 fi
