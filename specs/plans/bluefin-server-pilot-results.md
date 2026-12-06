@@ -16,7 +16,7 @@ v26.11.1701 evidence below is kept as the record of the first verification.
 | 3 — Persistent services as Kubernetes workloads | **pass** 2026-11-22: steps 0–6 all pass; step 1's push-to-rollout passes only with tuned polling (miss at the template's 412 s); findings F7–F11 | below |
 | 4 — Hetzner edge worker | **pass** 2026-12-03: both arms pass steps 3–5 on the cpx22 (F19–F23); **Envoy chosen** (operator, 2026-12-03); server deleted 2026-12-03 | below |
 | 4b — Edge on a hostup.se VPS XS | steps 1-5 **pass** 2026-12-06: 48 h, 6,912,000 requests all `200`, transfers 245/257 Mbit/s, steal ≤ 2.1 %; **production edge: VPS XS** (operator, 2026-12-06) (step 1 after F25: slow first-boot discard, worked around); TPM 2.0; direct tailnet path 14 ms, `readyz` p95 51 ms; Envoy arm only, compared against the cpx22 (a cx23 check was dropped: no UEFI, F1) | below |
-| 5 — Updates, failures, recovery | not started | |
+| 5 — Updates, failures, recovery | in progress: step 1 **pass** 2026-12-06 (etcd snapshot restored into an isolated VM, `readyz` in 12 min 38 s, fixture checksums, PVCs and object counts match); control plane moved to adora, both local VMs persistent user units | below |
 | 6 — Krytis runner (optional) | not started | |
 
 ## Phase 0 — 2026-11-09
@@ -1287,6 +1287,65 @@ first install needs F25 fixed in the image or set by hand.
 **Choice of production edge VPS: the VPS XS** (operator, 2026-12-06).
 Follow-ups: a HostUp task or skill for install, rescue and firewall, and
 F25 fixed in the image.
+
+## Phase 5 — 2026-12-06 (in progress)
+
+Design: [Phase 5](bluefin-server-pilot-phase5.md). Setting changes first:
+- **Control plane moved to the second workstation** (adora) on 2026-12-06:
+  clean poweroff on melog 10:53:51 UTC, disks, firmware variables and
+  Ignition copied with sha256 checks, up on adora 11:01:34 (API `readyz`
+  30 s after boot), same tailnet IP and Node. melog's full swap was the F23
+  cause. Control plane to worker is DERP-relayed (52 ms), as for Phase 2's
+  NATed VMs; edge to control plane direct (16 ms).
+- **Both local VMs are persistent user units** (`bluefin-pilot-vm@cp` on
+  adora, `bluefin-pilot-vm@node` on melog; lingering on, enabled at boot).
+  Stop powers the guest off over QMP and waits, 180 s before a kill;
+  tested on the worker (`system_powerdown sent`, `guest powered off`).
+  QEMU writes its pidfile, so `mise bluefin:pilot:vm status` and `stop`
+  still see the worker.
+- Each control-plane boot reset F22's flag again; re-applied by hand each
+  time (#227).
+
+### Step 1: etcd backup and isolated restore, 2026-12-06 — pass
+
+- **Backup** (15:31:55 UTC): fixture namespace `pilot-restore` with a
+  ConfigMap and a Secret of 256 KiB random data each (sha256 recorded;
+  created with `kubectl create`, since `apply`'s last-applied annotation
+  is capped at 256 KiB). `etcdctl snapshot save` 3.6.6 from inside the
+  etcd container (server 3.6.0 storage version): revision 2,273,580, 998
+  keys, 48 MB, in 0.34 s. Object counts identical before and after the
+  snapshot (20 namespaces, 50 ConfigMaps, 29 Secrets, 29 Deployments, 9
+  PVs, 9 PVCs, 10 Applications). `/etc/kubernetes` and the kubelet's
+  config, flags and PKI as a 39 KiB tarball. Both copied to the
+  workstation, sha256 verified.
+- **Target**: `bluefin-pilot-cp-restore`, freshly installed from the
+  pinned installer with the control plane's Ignition and no auth key.
+  Boot 1 with internet: all six sysexts merged, `pilot-tailnet-prep`
+  failed (no key), so `kubeadm-init` never ran and `/etc/kubernetes` held
+  an empty `manifests/`; the five control-plane images pulled, image IDs
+  equal to the live node's. Boot 2 **isolated** (`restrict=on`): from the
+  guest, 1.1.1.1:443, the worker's and edge's tailnet IPs, the QEMU host
+  gateway and DNS were all unreachable; Tailscale logged out.
+- **Restore**, timed from the start of the copy onto the VM (15:36:07):
+  dummy interface with the control plane's tailnet IP, tarball unpacked,
+  `etcdutl snapshot restore` (etcd image via `ctr run`, original member
+  name and peer URL, `--bump-revision 1000000000 --mark-compacted`) done
+  by 15:36:07. Two stand-ins the design lacked, both runtime only: the
+  pilot's kubelet drop-in `Requires=pilot-tailnet-prep`, so the kubelet
+  stopped at that unit's next failed retry (the static pods it had started
+  kept running); and the restored `admin.conf` names the API server by
+  its MagicDNS name, unresolvable offline. With an `/etc/hosts` line and a
+  `/run` drop-in making `pilot-tailnet-prep` succeed, **`readyz` `ok` at
+  15:48:45: 12 min 38 s** including that troubleshooting (threshold 60
+  min): **pass**.
+- **Verify**: fixture sha256 **both match**; `kubectl get pvc -A`
+  **identical** (9, all `Bound`); object counts **identical**; Server
+  v1.35.10. All three Nodes `NotReady` in the restored cluster (no kubelet
+  can reach it; no CNI without egress), as designed. The live cluster
+  stayed `Ready` with all Applications Synced/Healthy throughout.
+- **Cleanup**: restore VM destroyed; `pilot-restore` and the on-node copy
+  of the backup deleted from the live cluster; backup set kept in
+  `~/.cache/bluefin-pilot/p5/` until the pilot ends.
 
 ## Findings
 
