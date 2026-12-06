@@ -1,4 +1,5 @@
-# Bluefin pilot (#179): pinned copy of the v26.11.2506 vendor transfer;
+# Bluefin pilot (#179): pinned copy of the v26.11.2506 vendor transfer
+# (unchanged through v26.12.3412);
 # only [Source] Path= differs. See
 # specs/plans/bluefin-server-pilot-results.md F11.
 [Transfer]

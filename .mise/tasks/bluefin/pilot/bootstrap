@@ -190,7 +190,7 @@ echo "== data-disk tooling (pilot-lvm2 sysext, VG pilot_data, /var/lib/pilot-dat
 # credential over 1 MiB, and Ignition is one. So it is copied here, by
 # checksum, then the VG is activated and mounted. Skipped on a control plane
 # rendered without --data-fs-uuid.
-_sysext="${HOME}/.cache/bluefin-pilot/sysext/pilot-lvm2_26.11.2506.raw"
+_sysext="${HOME}/.cache/bluefin-pilot/sysext/pilot-lvm2_26.12.3412.raw"
 if "${_ssh[@]}" 'test -f /etc/systemd/system/pilot-lvm-activate.service'; then
   [[ -f "$_sysext" ]] || { echo "error: $_sysext missing; run mise bluefin:pilot:lvm2-sysext" >&2; exit 1; }
   _want=$(sha256sum < "$_sysext" | cut -d' ' -f1)

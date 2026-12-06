@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 #MISE description="Build the Bluefin pilot's pilot-lvm2 sysext (static lvm from a pinned Alpine package, #179)"
+#USAGE flag "--release <version>" default="26.12.3412" help="Bluefin Server release the sysext is for (its VERSION_ID; F11: it merges only on that release)"
 
 # Design: specs/plans/bluefin-server-pilot-phase3.md (D6). Bluefin Server ships
 # no lvm in /usr (upstream #487), only in the initrd. This sysext carries a
@@ -9,7 +10,8 @@
 
 set -euo pipefail
 
-_rel_version=26.11.2506
+_rel_version="${usage_release:-26.12.3412}"
+[[ "$_rel_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "error: --release must look like 26.12.3412" >&2; exit 1; }
 _alpine=docker.io/library/alpine:3.22@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f
 _apk=lvm2-static-2.03.32-r0.apk
 _apk_sha=ee262d6158fcc281569cd556e2982d4a8bf02b3d267319b9a5c677948b4dac35

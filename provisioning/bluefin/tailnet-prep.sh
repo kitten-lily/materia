@@ -58,7 +58,7 @@ nodeRegistration:
 apiVersion: kubeadm.k8s.io/v1beta4
 kind: ClusterConfiguration
 clusterName: bluefin
-kubernetesVersion: v1.35.10
+kubernetesVersion: v1.35.11
 imageRepository: registry.k8s.io
 controlPlaneEndpoint: ${cp_fqdn}:6443
 apiServer:

@@ -39,14 +39,14 @@ case "$_vm" in
   *) echo "error: unknown pilot VM '$_vm'" >&2; exit 1 ;;
 esac
 
-_rel=v26.11.2506
+_rel=v26.12.3412
 _cache="${HOME}/.cache/bluefin-pilot"
 _dir="${_cache}/vm/${_vm}"
 _os="os.${_os_format}"
 _render="${_cache}/render/${_vm}"
 [[ "$_vm" == bluefin-pilot-cp-restore ]] && _render="${_cache}/render/bluefin-pilot-cp"
-_installer="${_cache}/${_rel}/bluefin-server-installer_26.11.2506.raw"
-_installer_sha=68bac3c0e9ab4312b3e1d1d1a7b786916253fe619b30db0d0fe8c1da3525db14
+_installer="${_cache}/${_rel}/bluefin-server-installer_26.12.3412.raw"
+_installer_sha=7d2f94a16a4004b9545d92b9f231a332e4275b6f0afff0432ef68fa4df60b354
 _code=/usr/share/edk2/ovmf/OVMF_CODE_4M.secboot.fd
 _vars_tmpl=/usr/share/edk2/ovmf/OVMF_VARS_4M.secboot.fd
 _mac_wan="52:54:00:77:01:${_id}"

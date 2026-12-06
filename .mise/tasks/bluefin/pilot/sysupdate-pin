@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+#MISE description="Point a pilot node's sysupdate at one Bluefin Server release: write the pinned transfers over SSH (#179)"
+#USAGE flag "--vm <name>" help="bluefin-pilot-cp or bluefin-pilot-node"
+#USAGE flag "--release <tag>" help="release tag, e.g. v26.12.3412"
+
+# Design: specs/plans/bluefin-server-pilot-phase5.md ("Step 2"). F11: the
+# vendor transfers read releases/latest; the pilot shadows them in
+# /etc/sysupdate.d/ with copies whose [Source] Path names one release (render
+# writes them at install). This rewrites them for another release on a live
+# node. It changes only where sysupdate looks; `updatectl update` and the
+# reboot stay separate, deliberate steps.
+# shellcheck disable=SC2016 # the single-quoted commands expand on the node
+set -euo pipefail
+
+_vm="${usage_vm:?--vm required}"
+_rel="${usage_release:?--release required}"
+case "$_vm" in
+  bluefin-pilot-cp|bluefin-pilot-node) ;;
+  *) echo "error: --vm must be bluefin-pilot-cp or bluefin-pilot-node (the edge is production: only observed)" >&2; exit 1 ;;
+esac
+[[ "$_rel" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "error: --release must look like v26.12.3412" >&2; exit 1; }
+
+_repo="$(git rev-parse --show-toplevel)"
+_ssh=(ssh -F "${HOME}/.cache/bluefin-pilot/secrets/ssh_config" "$_vm")
+_work="$(mktemp -d)"
+trap 'rm -rf "$_work"' EXIT
+
+for _transfer in 10-usr 11-usr-verity 20-uki 31-kubestellar 32-kubeadm \
+  35-homelab 36-argo-workflows 37-mcp 44-tailscale; do
+  _pin="${_repo}/provisioning/bluefin/sysupdate-pin/${_transfer}.transfer"
+  [[ -f "$_pin" ]] || { echo "error: sysupdate transfer override missing: $_pin" >&2; exit 1; }
+  sed "s|@RELEASE@|${_rel}|g" "$_pin" > "${_work}/${_transfer}.transfer"
+  if grep -q 'releases/latest' "${_work}/${_transfer}.transfer"; then
+    echo "error: ${_pin} still references releases/latest" >&2; exit 1
+  fi
+done
+
+tar -C "$_work" -cf - . | "${_ssh[@]}" 'set -e
+  t=$(mktemp -d); tar -C "$t" -xf -
+  for f in "$t"/*.transfer; do install -m 0644 "$f" "/etc/sysupdate.d/${f##*/}"; done
+  rm -rf "$t"
+  grep -h "^Path=https" /etc/sysupdate.d/*.transfer | sort | uniq -c'
+echo "sysupdate-pin: ${_vm} now reads ${_rel}"

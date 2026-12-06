@@ -49,7 +49,7 @@ if [[ -v usage_backup_fs_uuid ]]; then
     || { echo "error: --backup-fs-uuid must be an ext4 filesystem UUID" >&2; exit 1; }
 fi
 
-_rel=v26.11.2506
+_rel=v26.12.3412
 _repo="$(git rev-parse --show-toplevel)"
 _cache="${HOME}/.cache/bluefin-pilot"
 _relcache="${_cache}/${_rel}"
@@ -118,7 +118,7 @@ IPv6AcceptRA=no
 _kubelet="KUBELET_EXTRA_ARGS=--node-ip=${_ip}
 "
 
-# Upstream default init.yaml (kubeadm sysext, v26.11.2506) plus the pilot's
+# Upstream default init.yaml (kubeadm sysext, v26.12.3412) plus the pilot's
 # endpoint, SANs, advertise address and node name (design, "Machines and
 # network"). Written before the first init, so kubeadm-init-config leaves it.
 _init="apiVersion: kubeadm.k8s.io/v1beta4
@@ -133,7 +133,7 @@ nodeRegistration:
 apiVersion: kubeadm.k8s.io/v1beta4
 kind: ClusterConfiguration
 clusterName: bluefin
-kubernetesVersion: v1.35.10
+kubernetesVersion: v1.35.11
 imageRepository: registry.k8s.io
 controlPlaneEndpoint: ${_cp_ip}:6443
 apiServer:
