@@ -3,13 +3,13 @@
 #MISE description="Create, install, start and stop the local Bluefin pilot VMs on the workstation (#179)"
 
 #USAGE arg "<action>" help="create | install | start | rehearse | stop | destroy | status"
-#USAGE flag "--vm <name>" help="Pilot VM: bluefin-pilot-cp, bluefin-pilot-node or bluefin-pilot-edge"
+#USAGE flag "--vm <name>" help="Pilot VM: bluefin-pilot-cp, bluefin-pilot-node, bluefin-pilot-edge or bluefin-pilot-cp-restore (Phase 5)"
 #USAGE flag "--size <bytes>" help="create: exact OS disk size in bytes (edge only, required)"
 #USAGE flag "--fresh" help="rehearse: replace the previous rehearsal disk and firmware variables"
 #USAGE flag "--resume" help="rehearse: boot the existing rehearsal disk again"
 #USAGE flag "--no-reboot" help="start: exit QEMU on the first guest reset"
 #USAGE flag "--offline" help="start: bring up both NICs with the link down (recovery check L1)"
-#USAGE flag "--topology <topology>" default="lan" help="start: lan (Phase 1: shared segment) or tailnet (Phase 2: one NIC, Tailscale auth key, denial-probe forwards)"
+#USAGE flag "--topology <topology>" default="lan" help="start: lan (Phase 1: shared segment), tailnet (Phase 2: one NIC, Tailscale auth key, denial-probe forwards), internet (one NIC, no auth key) or isolated (one NIC, restrict=on: no egress, SSH forward only; Phase 5)"
 #USAGE flag "--without-data <n>" help="start: leave data disk n detached (Phase 3 missing-disk test)"
 #USAGE flag "--reinstall" help="install: firmware already holds the Bluefin keys; skip the enroll stage (recovery procedure L3)"
 
@@ -33,6 +33,9 @@ case "$_vm" in
   bluefin-pilot-cp)   _cpus=4; _mem=8192; _os_size=64G; _data=(8G 8G); _ssh=2210; _id=10; _probe=2 ;;
   bluefin-pilot-node) _cpus=2; _mem=4096; _os_size=40G; _data=(8G);    _ssh=2211; _id=11; _probe=3 ;;
   bluefin-pilot-edge) _cpus=2; _mem=4096; _data=(); _ssh=2212; _id=12; _probe=4; _os_format=raw ;;
+  # Phase 5 step 1: the isolated etcd-restore target; the control plane's
+  # Ignition (hostname bluefin-pilot-cp) and no data disks.
+  bluefin-pilot-cp-restore) _cpus=4; _mem=8192; _os_size=64G; _data=(); _ssh=2213; _id=13; _probe=5 ;;
   *) echo "error: unknown pilot VM '$_vm'" >&2; exit 1 ;;
 esac
 
@@ -41,6 +44,7 @@ _cache="${HOME}/.cache/bluefin-pilot"
 _dir="${_cache}/vm/${_vm}"
 _os="os.${_os_format}"
 _render="${_cache}/render/${_vm}"
+[[ "$_vm" == bluefin-pilot-cp-restore ]] && _render="${_cache}/render/bluefin-pilot-cp"
 _installer="${_cache}/${_rel}/bluefin-server-installer_26.11.2506.raw"
 _installer_sha=68bac3c0e9ab4312b3e1d1d1a7b786916253fe619b30db0d0fe8c1da3525db14
 _code=/usr/share/edk2/ovmf/OVMF_CODE_4M.secboot.fd
@@ -108,7 +112,16 @@ _edge_fwd+=",hostfwd=udp:127.0.0.1:4518-:51820,hostfwd=udp:127.0.0.1:4218-:21820
 _edge_fwd+=",hostfwd=tcp:127.0.0.1:4480-:80,hostfwd=tcp:127.0.0.1:4808-:8080"
 
 net_args() {
-  if [[ "${usage_topology:-lan}" == tailnet ]]; then
+  if [[ "${usage_topology:-lan}" == internet ]]; then
+    # Phase 5: one NIC with internet and no auth key (tailnet-prep fails, so
+    # kubeadm-init never runs).
+    ssh_net_args
+  elif [[ "${usage_topology:-lan}" == isolated ]]; then
+    # Phase 5: restrict=on drops every guest packet leaving the host; only
+    # the SSH forward reaches the guest.
+    _args+=(-netdev "user,id=wan,restrict=on,hostfwd=tcp:127.0.0.1:${_ssh}-:22"
+      -device "virtio-net-pci,netdev=wan,mac=${_mac_wan}")
+  elif [[ "${usage_topology:-lan}" == tailnet ]]; then
     # One NIC only (no shared segment). Extra forwards from the workstation's
     # loopback to guest 6443/6447/10250 (tcp) and 8472 (udp) on this non-tailnet
     # NIC are the Phase 2 denial probes (design, "Denial tests"):
