@@ -265,3 +265,6 @@ echo "== root Application"
     systemctl restart bluefin-homelab-apply.service
   fi
   kubectl -n argocd get applications"
+
+echo "== EnvoyPatchPolicy keeper (#227)"
+mise run bluefin:pilot:eg-patch-policy

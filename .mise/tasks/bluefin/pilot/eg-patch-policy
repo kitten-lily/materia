@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+#MISE description="Install the control plane's EnvoyPatchPolicy keeper unit over SSH and run it once (#179, #227)"
+
+# Design: specs/plans/bluefin-server-pilot-phase5.md ("#227"). Idempotent.
+# bluefin-homelab-apply resets envoy-gateway-config at every control-plane
+# boot (F22); pilot-eg-patch-policy.service runs after it and sets
+# extensionApis.enableEnvoyPatchPolicy again. Also called by
+# `mise bluefin:pilot:bootstrap`.
+set -euo pipefail
+
+_repo="$(git rev-parse --show-toplevel)"
+_src="${_repo}/provisioning/bluefin/eg-patch-policy"
+_ssh=(ssh -F "${HOME}/.cache/bluefin-pilot/secrets/ssh_config" bluefin-pilot-cp)
+
+"${_ssh[@]}" 'mkdir -p /etc/bluefin-pilot && cat > /etc/bluefin-pilot/.eg-patch-policy.tmp' < "${_src}/eg-patch-policy.sh"
+"${_ssh[@]}" 'cat > /etc/systemd/system/.pilot-eg-patch-policy.service.tmp' < "${_src}/pilot-eg-patch-policy.service"
+"${_ssh[@]}" 'set -e
+  install -m 0755 /etc/bluefin-pilot/.eg-patch-policy.tmp /etc/bluefin-pilot/eg-patch-policy
+  install -m 0644 /etc/systemd/system/.pilot-eg-patch-policy.service.tmp /etc/systemd/system/pilot-eg-patch-policy.service
+  rm -f /etc/bluefin-pilot/.eg-patch-policy.tmp /etc/systemd/system/.pilot-eg-patch-policy.service.tmp
+  systemctl daemon-reload
+  systemctl enable pilot-eg-patch-policy.service
+  systemctl start pilot-eg-patch-policy.service
+  journalctl -u pilot-eg-patch-policy.service -b -q --no-pager -o cat | grep "^pilot-eg-patch-policy:" | tail -3'
+echo "eg-patch-policy: installed and run"

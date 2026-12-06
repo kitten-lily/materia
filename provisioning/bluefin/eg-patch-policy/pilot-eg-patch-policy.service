@@ -1,0 +1,18 @@
+# Bluefin pilot (#179, #227): keep Envoy Gateway's EnvoyPatchPolicy enabled.
+# bluefin-homelab-apply resets envoy-gateway-config to `extensionApis: {}` at
+# every control-plane boot (F22); this runs after it every time.
+# Design: specs/plans/bluefin-server-pilot-phase5.md ("#227").
+[Unit]
+Description=Bluefin pilot: re-enable Envoy Gateway EnvoyPatchPolicy after the homelab apply
+After=bluefin-homelab-apply.service
+ConditionPathExists=/etc/kubernetes/admin.conf
+
+[Service]
+Type=oneshot
+ExecStart=/etc/bluefin-pilot/eg-patch-policy
+TimeoutStartSec=15min
+Restart=on-failure
+RestartSec=60
+
+[Install]
+WantedBy=bluefin-homelab-apply.service

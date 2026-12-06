@@ -5,8 +5,11 @@
 # GRO itself, read with a large buffer and split by segment size.
 # Envoy Gateway's API has no field for this. EnvoyPatchPolicy must be
 # enabled in envoy-gateway-config (extensionApis.enableEnvoyPatchPolicy),
-# which Bluefin's homelab apply resets at every control-plane boot: set by
-# hand on the pilot, otherwise this policy is not accepted and h3 fails.
+# which Bluefin's homelab apply resets at every control-plane boot; the
+# control plane's pilot-eg-patch-policy.service sets it again after each
+# apply (#227, provisioning/bluefin/eg-patch-policy; upstream
+# projectbluefin/server#770). Without it this policy is not accepted and h3
+# fails.
 apiVersion: gateway.envoyproxy.io/v1alpha1
 kind: EnvoyPatchPolicy
 metadata:
