@@ -144,3 +144,78 @@ control-plane host unit we own:
   calls it last, so a new cluster gets it too.
 - Pass: after a control-plane reboot with no manual step, the flag is set,
   `pilot-edge-quic-gro` is `Accepted` and HTTP/3 answers `200`.
+
+## Step 2: upgrade to v26.12.3412, worker first
+
+Facts checked 2026-12-06 before the design:
+- The vendor transfer files did not change between the two tags, so the
+  pinned copies in `provisioning/bluefin/sysupdate-pin/` only need their
+  release substituted.
+- The new UKI verifies against the `db` certificate enrolled in the local
+  VMs (`sbverify --cert`: OK). The key elements upstream changed are a
+  build refactor, not a new signing key, so Secure Boot does not block the
+  upgrade.
+- `pilot-lvm2` carries `VERSION_ID=26.11.2506` (F11): under 26.12.3412
+  systemd-sysext would not merge it, `pilot_data` would not activate, and
+  the control plane's static PVs would vanish. A rebuild for 26.12.3412 is
+  staged first; with a mismatched `VERSION_ID` it is ignored until the new
+  OS boots. The worker's data disk is plain ext4 (no LVM).
+- Version skew: a kubelet one patch release newer than the API server is
+  within one minor, which the skew policy allows. The plan's order (worker,
+  then control plane) stands.
+- The edge stays on 26.11.2506 (kubelet v1.35.10, allowed) and is only
+  observed: it is the production edge, and its upgrade is decided after
+  Phase 5.
+
+Tooling:
+- `mise bluefin:pilot:sysupdate-pin --vm <bluefin-pilot-cp|bluefin-pilot-node> --release <tag>`:
+  renders `provisioning/bluefin/sysupdate-pin/*.transfer` for the tag
+  (refusing `releases/latest`, as render does) and writes them to the
+  node's `/etc/sysupdate.d/` over SSH.
+- `mise bluefin:pilot:lvm2-sysext --release <version>`: the same pinned
+  Alpine package, `VERSION_ID` set to the given release.
+- After step 2 passes, `render`, `vm` and the bootstrap's sysext path move
+  their pin to v26.12.3412, so a new install matches the cluster.
+
+Per node, the plan's verify set before and after: `updatectl list`,
+`systemd-sysext list`, `kubectl get nodes -o wide`, `systemctl --failed`,
+plus `sfdisk -d` of the OS disk and the initrd's repart log (#708), and the
+fixture probes: every Application Synced/Healthy, every pod Running or
+Completed, `echo` over the public edge by HTTP/2 and HTTP/3 and
+`transfer`'s checksum file `200`, the tailnet-only route `200`, and one
+backup run (`kubectl create job --from=cronjob/backup`) completing with a
+new restic snapshot.
+
+### Worker (`bluefin-pilot-node`)
+
+1. Baseline as above. `kubectl cordon` and `drain --ignore-daemonsets
+   --delete-emptydir-data` (pods on its local PVs wait until it returns).
+2. `sysupdate-pin --release v26.12.3412`; `updatectl check` offers
+   26.12.3412; `updatectl update` (usr, verity, UKI and the enabled
+   sysexts); `systemctl reboot`.
+3. After boot: `/etc/os-release` `VERSION_ID=26.12.3412`; `bootctl` boots
+   the new UKI with 26.11.2506 kept; every sysext at 26.12.3412; kubelet
+   v1.35.11; the partition table identical to the baseline and repart
+   reporting no change; `uncordon`; the verify set.
+
+### Control plane (`bluefin-pilot-cp`)
+
+1. Baseline. Stage `pilot-lvm2_26.12.3412.raw` next to the old one.
+2. `sysupdate-pin`, `updatectl update`, reboot (the edge keeps serving:
+   Phase 4b step 4).
+3. After boot: the keeper re-enables the patch policy (#227); `pilot-lvm2`
+   26.12.3412 merged, `pilot_data` active, `/var/lib/pilot-data` mounted;
+   node `Ready`.
+4. `kubeadm upgrade plan`, then `kubeadm upgrade apply v1.35.11`. Bluefin
+   installs no kube-proxy (Cilium KPR): if the plan offers to install or
+   upgrade one, skip that addon phase (`--skip-phases addon/kube-proxy`)
+   rather than let it run beside Cilium. Static pods move to v1.35.11
+   (etcd stays 3.6.6 unless kubeadm says otherwise; recorded either way).
+5. The verify set, plus `kubectl version` server v1.35.11 and the static
+   pods' images.
+
+Pass: each node `Ready` with the fixture probes passing within 10 minutes
+of its reboot (plan threshold); no failed units; the backup run and the
+data checks pass; the partition table unchanged. If a new boot fails,
+boot counting falls back to 26.11.2506 (the deliberate test of that is
+step 3); a manual fallback is `bootctl set-oneshot` on the old entry.

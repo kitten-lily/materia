@@ -5,6 +5,8 @@ Artifacts are cached outside the repo on the operator workstation under
 `~/.cache/bluefin-pilot/<version>/` (not tracked). **Pinned release:
 v26.11.2506** (re-pinned 2026-11-20, see "Re-pin" under Phase 0 step 3); the
 v26.11.1701 evidence below is kept as the record of the first verification.
+Since Phase 5 step 2 (2026-12-06) the local nodes run, and the tooling pins,
+**v26.12.3412**; the edge stays on v26.11.2506.
 
 ## Phase summary
 
@@ -16,7 +18,7 @@ v26.11.1701 evidence below is kept as the record of the first verification.
 | 3 — Persistent services as Kubernetes workloads | **pass** 2026-11-22: steps 0–6 all pass; step 1's push-to-rollout passes only with tuned polling (miss at the template's 412 s); findings F7–F11 | below |
 | 4 — Hetzner edge worker | **pass** 2026-12-03: both arms pass steps 3–5 on the cpx22 (F19–F23); **Envoy chosen** (operator, 2026-12-03); server deleted 2026-12-03 | below |
 | 4b — Edge on a hostup.se VPS XS | steps 1-5 **pass** 2026-12-06: 48 h, 6,912,000 requests all `200`, transfers 245/257 Mbit/s, steal ≤ 2.1 %; **production edge: VPS XS** (operator, 2026-12-06) (step 1 after F25: slow first-boot discard, worked around); TPM 2.0; direct tailnet path 14 ms, `readyz` p95 51 ms; Envoy arm only, compared against the cpx22 (a cx23 check was dropped: no UEFI, F1) | below |
-| 5 — Updates, failures, recovery | in progress: step 1 **pass** 2026-12-06 (etcd snapshot restored into an isolated VM, `readyz` in 12 min 38 s, fixture checksums, PVCs and object counts match); second release **v26.12.3412** vetted (Kubernetes v1.35.11); #227 kept by a control-plane unit, HTTP/3 survives a reboot unattended; control plane moved to adora, both local VMs persistent user units | below |
+| 5 — Updates, failures, recovery | in progress: step 1 **pass** 2026-12-06 (etcd snapshot restored into an isolated VM, `readyz` in 12 min 38 s, fixture checksums, PVCs and object counts match); step 2 **pass** 2026-12-06 (worker then control plane to **v26.12.3412**, Kubernetes v1.35.11 incl. `kubeadm upgrade apply`; probes passing 60 s / 7 min 55 s after reboot; upstream #708 repart `No changes.` on real disks; edge served 300/300 through the control-plane reboot); #227 kept by a control-plane unit, HTTP/3 survives a reboot unattended; control plane moved to adora, both local VMs persistent user units | below |
 | 6 — Krytis runner (optional) | not started | |
 
 ## Phase 0 — 2026-11-09
@@ -1409,6 +1411,69 @@ as projectbluefin/server#770 (operator's approval, 2026-12-06).
   `pilot-edge-quic-gro` `Accepted`, and **HTTP/3 3/3 `200`** from outside:
   **pass**. Its acceptance check ran 50 ms after the rollout, possibly on
   the old controller's status; it now waits 30 s after a restart first.
+
+### Step 2: upgrade to v26.12.3412, worker then control plane, 2026-12-06 — pass
+
+Before the run: the vendor transfers did not change between the tags (only
+the pinned copies' release moves); the new UKI verifies against the `db`
+certificate enrolled in the local VMs (`sbverify --cert`: OK; upstream's key
+changes were a build refactor); `pilot-lvm2` was rebuilt as
+`pilot-lvm2_26.12.3412.raw` (`VERSION_ID=26.12.3412`, sha256 `7b1828e9…6dcd`,
+same pinned Alpine package). New tasks: `mise bluefin:pilot:sysupdate-pin`
+and `lvm2-sysext --release`. Fixture probes (`echo` HTTP/2 and HTTP/3,
+`transfer`'s checksum file, the tailnet-only route, nodes, Applications,
+pods, and one backup Job with a new restic snapshot) passed before the run
+(snapshot `4eb80d9c`).
+
+**Worker** (`bluefin-pilot-node`):
+- Cordoned and drained 18:57:36-18:58:10 UTC; `sysupdate-pin --release
+  v26.12.3412`. `updatectl check` also offered the k0s and
+  nvidia-container-toolkit components; only the host target was updated
+  (`updatectl update host`, 18:58:20-19:03:43): usr and verity into the B
+  slot (UUIDs `77dc860f…`/`fb819249…`, the release's), UKI
+  `bluefin-server-26.12.3412+3-0.efi` (three boot-counted tries), sysexts
+  homelab, kubeadm and tailscale at 26.12.3412.
+- Rebooted 19:03:54; **Node `Ready` on kubelet v1.35.11 20 s later**.
+  `VERSION_ID=26.12.3412`, Secure Boot `enabled (user)`, current entry the
+  new UKI with 26.11.2506 kept, 0 failed units.
+- **#708 on a real installed disk**: the initrd's repart printed both usr
+  slots at 2G and logged `No changes.`; the partition table's starts,
+  sizes, types and attributes are identical to the baseline (only slot B's
+  label and UUID changed, i.e. the update itself).
+- Uncordoned; all probes passed at 19:04:54 (**60 s after the reboot**),
+  backup snapshot `42e3873b`.
+
+**Control plane** (`bluefin-pilot-cp`, on the second workstation):
+- `pilot-lvm2_26.12.3412.raw` staged next to the old one; pin; `updatectl
+  update host` in 25 s; rebooted 19:06:06. **Ready on kubelet v1.35.11 at
+  121 s** (most of it the clean shutdown; 25 s of guest uptime).
+- All seven 26.12.3412 sysexts merged, **`pilot-lvm2_26.12.3412` among
+  them**; `pilot_data` active, `/var/lib/pilot-data` mounted. The #227
+  keeper re-enabled the patch policy unattended. Repart `No changes.`,
+  partition table identical. 0 failed units.
+- **The edge kept serving**: a 1/s probe of `echo` over the public edge
+  from 19:06:06 to 19:11:28 returned 300/300 `200`.
+- `kubeadm upgrade plan`: cluster v1.35.10 → v1.35.11; CoreDNS v1.13.1 and
+  etcd 3.6.6-0 unchanged; it listed `kube-proxy` for upgrade although none
+  is installed (`configmaps "kube-proxy" not found`). A dry run with
+  `--skip-phases addon/kube-proxy` only read the kube-proxy ConfigMap and
+  would write the three manifests and the kubelet config; that config
+  differed from the live one only in `containerRuntimeEndpoint`
+  (`/var/run/…` vs `/run/…`; `/var/run` links to `/run`).
+- `kubeadm upgrade apply v1.35.11 --yes --skip-phases addon/kube-proxy`
+  19:11:02-19:13:10: `SUCCESS!`. `--node-ip` (the tailnet IP) survived in
+  `kubeadm-flags.env`; kubelet restarted. Server v1.35.11; apiserver,
+  controller-manager and scheduler on v1.35.11 images, etcd 3.6.6-0; no
+  kube-proxy objects created.
+- All probes passed at 19:14:01, **7 min 55 s after the reboot** including
+  the kubeadm upgrade; backup snapshot `a0289c12`.
+
+The edge stays on 26.11.2506 (kubelet v1.35.10, within the skew policy),
+observed only. **Pass**: both nodes `Ready` with probes passing well
+inside 10 minutes, no failed units, backups and data intact, partition
+tables unchanged. Afterwards `render`, `vm` (installer sha256
+`7d2f94a1…b354`), `bootstrap` and `lvm2-sysext` moved their pin to
+v26.12.3412 (`kubernetesVersion: v1.35.11` in the rendered `init.yaml`).
 
 ## Findings
 
