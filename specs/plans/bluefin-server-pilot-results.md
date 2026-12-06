@@ -15,7 +15,7 @@ v26.11.1701 evidence below is kept as the record of the first verification.
 | 2 — Host VPN + cross-site networking | **pass** 2026-11-21, except `readyz` p95 (540 ms over DERP vs 500 ms), deferred to Phase 4 by decision | below |
 | 3 — Persistent services as Kubernetes workloads | **pass** 2026-11-22: steps 0–6 all pass; step 1's push-to-rollout passes only with tuned polling (miss at the template's 412 s); findings F7–F11 | below |
 | 4 — Hetzner edge worker | **pass** 2026-12-03: both arms pass steps 3–5 on the cpx22 (F19–F23); **Envoy chosen** (operator, 2026-12-03); server deleted 2026-12-03 | below |
-| 4b — Edge on a hostup.se VPS XS | in progress: steps 1-4 **pass** 2026-12-04, 48-hour run until 12-06 08:22 UTC (step 1 after F25: slow first-boot discard, worked around); TPM 2.0; direct tailnet path 14 ms, `readyz` p95 51 ms; Envoy arm only, compared against the cpx22 (a cx23 check was dropped: no UEFI, F1) | below |
+| 4b — Edge on a hostup.se VPS XS | steps 1-5 **pass** 2026-12-06: 48 h, 6,912,000 requests all `200`, transfers 245/257 Mbit/s, steal ≤ 2.1 %; **production edge: VPS XS** (operator, 2026-12-06) (step 1 after F25: slow first-boot discard, worked around); TPM 2.0; direct tailnet path 14 ms, `readyz` p95 51 ms; Envoy arm only, compared against the cpx22 (a cx23 check was dropped: no UEFI, F1) | below |
 | 5 — Updates, failures, recovery | not started | |
 | 6 — Krytis runner (optional) | not started | |
 
@@ -1078,7 +1078,7 @@ old pod); `spec.shutdown.drainTimeout: 5s` brings it to ~7 s.
   edge and the `*.pilot` record), the 48-hour run, and the public-side
   probes; all on Hetzner.
 
-## Phase 4b — 2026-12-03/04 (in progress)
+## Phase 4b — 2026-12-03/06
 
 HostUp VPS XS (Älvsjö, Stockholm), Envoy arm only, compared against the
 cpx22's Phase 4 results (a cx23 cannot boot Bluefin, F1). Panel by hand:
@@ -1220,18 +1220,73 @@ After boot:
   controller restart, so the live edit was repeated (flag set, controller
   restarted): policy Accepted, HTTP/3 `200`. #227 stays the durable fix.
 
-### Step 5: Envoy 48-hour run, started 2026-12-04 08:22 UTC (in progress)
+### Step 5: Envoy 48-hour run, 2026-12-04 08:22 to 12-06 08:22 UTC: pass
 
 As Phase 4's: `edge_load.py requests` at 40 req/s over 240 connections to
-`echo` for 172,800 s (ends 2026-12-06 08:22 UTC), the first minute 40.0
-req/s, all `200`; two 1-hour `transfer` runs at +15 min and +24 h 15 min;
-per-minute samples on the edge (`/var/log/pilot-p4b-sample.log`: memory,
-disk, `/proc/stat` incl. steal, kubepods OOM events, per-container working
-set) and on the control plane (`/var/log/pilot-p4b-node.log`: the edge
-node's conditions and Warning events). The resilience fixture was removed
-first. The workstation started the run with 11.6 of 15.6 GiB swap in use,
-the F23 condition; stalls on the control plane would show in its etcd
-log, not on the edge.
+`echo` for 172,800 s; two 1-hour `transfer` runs at +15 min and +24 h 15
+min; per-minute samples on the edge (`/var/log/pilot-p4b-sample.log`:
+memory, disk, `/proc/stat` incl. steal, kubepods OOM events, per-container
+working set) and on the control plane (`/var/log/pilot-p4b-node.log`: the
+edge node's conditions and Warning events). The resilience fixture was
+removed first. The workstation started the run with 11.6 of 15.6 GiB swap
+in use (the F23 condition) and ended it with swap full.
+- **Transfer 1** (2026-12-04 08:37-09:37 UTC): 103 × 1 GiB, all checksums
+  match, per download 204-311 Mbit/s (median 232), **245 Mbit/s
+  aggregate** over 3,610 s: **pass**. Requests in that hour: 144,396, all
+  `200`, p95 99 ms.
+- **Transfer 2** (2026-12-05 08:37-09:37 UTC): 108 × 1 GiB, all checksums
+  match, per download 191-320 Mbit/s (median 287), **257 Mbit/s
+  aggregate** over 3,608 s: **pass**. Requests in that hour: 144,329, all
+  `200`, p95 94 ms. No download in either transfer fell below 170 Mbit/s
+  (cpx22: one, at 109). Per-download rates sit in bands near 207, 232
+  and 290 Mbit/s rather than spreading evenly; the cause was not looked
+  into.
+- **Result over 48 h**: 6,912,000 requests at 40.0 req/s, **all 6,912,000
+  `200`**: no `5xx`, no connection error; p50 30 ms, p95 34 ms, p99 72 ms
+  (cpx22: p50 54, p95 56; from the workstation, nearer Stockholm). The
+  slowest request took 4.4 s: 29 requests above 1 s, all within half a
+  second at 2026-12-05 15:26:41 UTC, all `200`. The edge's minute samples
+  around it are flat; the cause was not found (the workstation's swap was
+  near full). The edge proxy pod at `restartCount` 0.
+- Edge over 2,984 minute samples, no gap: RAM available never below 2,681
+  of 3,846 MiB (**70 %**, gate ≥ 25 %; cpx22 68 %); disk at most 8 %; CPU
+  busy median 6.9 %, p95 8.9 %, max 80 % (transfer 1; cpx22 max 77 %).
+  During the transfers the 2 vCPUs ran ~75 % busy, nearly all kernel
+  (system 35 %, softirq 19 %, user 17 %): tailnet WireGuard, VXLAN and TLS
+  at ~250 Mbit/s, the same headroom as the cpx22. **Steal median 0.57 %,
+  p99 1.4 %, max 2.1 %** (transfers: max 1.8 %; cpx22 0.00 %): a shared
+  vCPU, but not one that slowed anything here. kubepods `oom_kill` 0; 0
+  failed units. Max working set: Envoy 31 MiB.
+- Control plane: all 2,984 samples show the edge `Ready` with every
+  condition clean; the only Warning events were 4 from step 4, which aged
+  out by 09:16 UTC on 12-04. F23 repeated on the workstation's VMs:
+  kube-controller-manager, kube-scheduler, cilium-operator and the Envoy
+  Gateway controller restarted together at 2026-12-05 ~12:30 and 18:05 UTC
+  (etcd: 217 `took too long` warnings in the run, cpx22 run 4,348). The
+  edge served through both. **Pass** on every criterion.
+
+### Provider comparison: VPS XS against cpx22
+
+| | HostUp VPS XS (Phase 4b) | Hetzner cpx22 (Phase 4) |
+| --- | --- | --- |
+| Price | ≈ €6.13/month gross, monthly billing; over 2 TB a flat 12.50 kr/month add-on | €20.61/month gross, hourly billing |
+| Install path | netboot.xyz → System Rescue by hand from the panel, `zstd \| dd` over SSH (242 s), sha256 and GPT check; first boot needs F25's longer device timeout | `hz stream` from Hetzner's rescue, scripted end to end |
+| Recovery | no hosted rescue: boot an ISO from the panel; browser console only | hosted rescue system and console through the API (`hz rescue`) |
+| Firewall | provider firewall in the panel only (API exists, not used); rules checked with `edge-fw-check --provider-ports` | `hcloud` firewall from the repo, read back by `edge-fw-check` |
+| Firmware | UEFI + TPM 2.0, Secure Boot off (setup mode) | UEFI, no TPM |
+| Tailnet path to home | direct, 14 ms; `readyz` p95 51 ms | direct, 26-27 ms; `readyz` p95 91 ms |
+| Capacity, 48 h | RAM available ≥ 70 %; CPU max 80 %; steal ≤ 2.1 % | RAM available ≥ 68 %; CPU max 77 %; steal 0 |
+| Transfer | 245 and 257 Mbit/s; slowest download 191 | 247 and 233 Mbit/s; slowest download 109 |
+| Requests, 48 h | 6,912,000, all `200`; p95 34 ms | 6,912,000, all `200`; p95 56 ms |
+
+Both pass every Phase 4 gate. The VPS XS matches or beats the cpx22 on
+the data path and costs under a third as much. What it costs instead is
+tooling: its install, rescue and firewall are panel work today, and its
+first install needs F25 fixed in the image or set by hand.
+
+**Choice of production edge VPS: the VPS XS** (operator, 2026-12-06).
+Follow-ups: a HostUp task or skill for install, rescue and firewall, and
+F25 fixed in the image.
 
 ## Findings
 

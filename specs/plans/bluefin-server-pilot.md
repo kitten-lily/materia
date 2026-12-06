@@ -441,7 +441,8 @@ nothing further to run on Hetzner.
 Traffic: flutterina moved 22 GB out and 21 GB in during the first days of
 its December billing period (read 2026-12-03), roughly 200–400 GB a month,
 inside the VPS XS's 2 TB. Remote Jellyfin streaming is what would consume
-it; confirm how HostUp counts (in, out, or both).
+it; confirm how HostUp counts (in, out, or both). Traffic above the
+included 2 TB costs a flat 12.50 kr/month add-on (operator, 2026-12-04).
 
 Exit: a provider comparison for the final report (install path, recovery,
 firewall model, tailnet path and latency to home, capacity, transfer
