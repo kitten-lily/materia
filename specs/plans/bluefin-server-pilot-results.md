@@ -16,7 +16,7 @@ v26.11.1701 evidence below is kept as the record of the first verification.
 | 3 — Persistent services as Kubernetes workloads | **pass** 2026-11-22: steps 0–6 all pass; step 1's push-to-rollout passes only with tuned polling (miss at the template's 412 s); findings F7–F11 | below |
 | 4 — Hetzner edge worker | **pass** 2026-12-03: both arms pass steps 3–5 on the cpx22 (F19–F23); **Envoy chosen** (operator, 2026-12-03); server deleted 2026-12-03 | below |
 | 4b — Edge on a hostup.se VPS XS | steps 1-5 **pass** 2026-12-06: 48 h, 6,912,000 requests all `200`, transfers 245/257 Mbit/s, steal ≤ 2.1 %; **production edge: VPS XS** (operator, 2026-12-06) (step 1 after F25: slow first-boot discard, worked around); TPM 2.0; direct tailnet path 14 ms, `readyz` p95 51 ms; Envoy arm only, compared against the cpx22 (a cx23 check was dropped: no UEFI, F1) | below |
-| 5 — Updates, failures, recovery | in progress: step 1 **pass** 2026-12-06 (etcd snapshot restored into an isolated VM, `readyz` in 12 min 38 s, fixture checksums, PVCs and object counts match); control plane moved to adora, both local VMs persistent user units | below |
+| 5 — Updates, failures, recovery | in progress: step 1 **pass** 2026-12-06 (etcd snapshot restored into an isolated VM, `readyz` in 12 min 38 s, fixture checksums, PVCs and object counts match); second release **v26.12.3412** vetted (Kubernetes v1.35.11); #227 kept by a control-plane unit, HTTP/3 survives a reboot unattended; control plane moved to adora, both local VMs persistent user units | below |
 | 6 — Krytis runner (optional) | not started | |
 
 ## Phase 0 — 2026-11-09
@@ -1346,6 +1346,69 @@ Design: [Phase 5](bluefin-server-pilot-phase5.md). Setting changes first:
 - **Cleanup**: restore VM destroyed; `pilot-restore` and the on-node copy
   of the backup deleted from the live cluster; backup set kept in
   `~/.cache/bluefin-pilot/p5/` until the pilot ends.
+
+### Second release vetted: v26.12.3412, 2026-12-06 — pass
+
+Phase 0's procedure:
+- Release v26.12.3412, commit `4c602fb053b80f49b840f8fa1fc66d3c0d82a287`,
+  published 2026-12-04T17:03Z, not a prerelease (`immutable: false`, as
+  before; the hashes below are the pin).
+- Trust root from that commit, `files/os/sysupdate-keys/import-pubring.gpg`:
+  byte-identical to the pin's (sha256 `9d5a35be…3f239`), key
+  `7A87 E575 D29F 60A4 9B20 D475 709B 5477 95F9 9C34`.
+- `gpgv` → `Good signature`, made 2026-12-04 17:51 CET. `SHA256SUMS`
+  sha256 `b978eee6…731e`. `sha256sum --check --ignore-missing` → all 12
+  selected assets `OK`, exit 0. `gh attestation verify` on the installer →
+  exit 0: built by `build.yml` on `main` from commit `4c602fb`.
+- The four Butane/Ignition templates are byte-identical to v26.11.2506's.
+
+| Asset | sha256 |
+| --- | --- |
+| `bluefin-server-installer_26.12.3412.raw` | `7d2f94a16a4004b9545d92b9f231a332e4275b6f0afff0432ef68fa4df60b354` |
+| `kubeadm_26.12.3412.raw.zst` | `5353206c737df7ac0cd34cc8b1c3b6bc1f3832828a2895c537b7208a81b682a7` |
+| `homelab_26.12.3412.raw.zst` | `bf2de5d8cb1bc4ab042fb2c8bc678f9337289e8a6b4f092306062224494ac381` |
+| `podman_26.12.3412.raw.zst` | `eb50d99707f9d4266b50bd73cf06ff8f6b5b0225aa3fa1d828143f4f261236c4` |
+| `tailscale_26.12.3412.raw.zst` | `e1b2fc9c01d3c67d20917a19338ac5b3ce6aabe75361b7cf74790a3b0b7e5be5` |
+| `argo-workflows_26.12.3412.raw.zst` | `c82a395d7f6b727734008f0b549195fc80bf102d1ada17843a7b90752bbe9420` |
+| `mcp_26.12.3412.raw.zst` | `0cd00bfe803404a73f804516994a2625c9dac36bd8045ec2b54e1e32b4d8637d` |
+| `kubestellar_26.12.3412.raw.zst` | `5e4ac49b21d0621eedd1b0eb73c6a4c098541cb482334e9dde088e4c2845ed6c` |
+
+Versions read from the extracted sysexts (`fsck.erofs --extract`; binaries
+read with `strings`, not executed): Kubernetes **v1.35.11** (kubeadm,
+kubelet, kubectl; `init.yaml`'s `kubernetesVersion` the only other change
+in the kubeadm sysext), a patch release in the pinned minor. containerd,
+runc, crictl and `tailscaled` (1.104.7) byte-identical to the pin's. The
+homelab add-ons are identical apart from the GPU operator: Cilium v1.20.2,
+Envoy Gateway v1.9.2, Envoy distroless-v1.39.1, cert-manager v1.21.2, kured
+1.23.0.
+
+50 upstream commits since the pin (`d7f2890...4c602fb`), most tests and
+dependency bumps. Relevant: #708 widens the usr A/B partition definitions to
+2-4 GiB (`SizeMinBytes=2G`, `SizeMaxBytes=4G`), applied by repart on every
+installed node at boot; its author checked existing disks in a container
+only ("did not boot a real installed disk through an update"), which step 2
+does. For step 2: the OS update moves the kubelet and kubeadm binaries; the
+control-plane static pods need `kubeadm upgrade apply v1.35.11`.
+
+### #227: EnvoyPatchPolicy kept after every homelab apply, 2026-12-06 — pass
+
+The new release does not help: Envoy Gateway v1.9.2's `ClientTrafficPolicy`
+has no GRO or datagram-size field (its `http3` is an empty object), and the
+homelab add-on still ships `extensionApis: {}`. The upstream option is filed
+as projectbluefin/server#770 (operator's approval, 2026-12-06).
+- `pilot-eg-patch-policy.service` on the control plane
+  (`provisioning/bluefin/eg-patch-policy/`, installed by `mise
+  bluefin:pilot:eg-patch-policy`, which `bootstrap` now calls last), wanted
+  by and ordered after `bluefin-homelab-apply.service`.
+- With the flag already set: `flag already set`, `all EnvoyPatchPolicies
+  Accepted`.
+- **Control-plane reboot, no manual step** (17:57:52 UTC): the homelab
+  apply finished at 95.25 s of uptime and reset the flag; the unit started
+  at once, logged `flag set (the homelab apply had reset it)`, restarted the
+  controller and finished at 98.99 s. Afterwards the flag was `true`,
+  `pilot-edge-quic-gro` `Accepted`, and **HTTP/3 3/3 `200`** from outside:
+  **pass**. Its acceptance check ran 50 ms after the rollout, possibly on
+  the old controller's status; it now waits 30 s after a restart first.
 
 ## Findings
 

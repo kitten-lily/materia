@@ -105,3 +105,42 @@ the live cluster; keep the snapshot and tarball in
 `mise bluefin:pilot:vm` gains the VM `bluefin-pilot-cp-restore` (its own SSH
 port and MACs, the control plane's render) and two start topologies:
 `internet` (no auth key) and `isolated` (`restrict=on`).
+
+## Before steps 2-5
+
+### Second release: v26.12.3412
+
+Vetted 2026-12-06 with Phase 0's procedure (results, Phase 5). Kubernetes
+v1.35.11, a patch release in the pinned minor, so no minor-version kubeadm
+sequence. But an OS update only replaces the kubelet and kubeadm binaries;
+the control-plane static pods move only with `kubeadm upgrade apply
+v1.35.11`, which step 2 must include. Homelab add-ons identical to the pin
+apart from the GPU operator. Upstream #708 widens the usr A/B partition
+definitions to 2-4 GiB, applied by repart on every installed node at boot;
+its author did not boot an installed disk through an update, which step 2
+does.
+
+### #227: keep EnvoyPatchPolicy enabled after every homelab apply
+
+The release does not help (same Envoy Gateway v1.9.2; its
+`ClientTrafficPolicy` has no GRO or datagram-size field). Upstream option
+filed as projectbluefin/server#770 (operator, 2026-12-06). Until then, a
+control-plane host unit we own:
+
+- `pilot-eg-patch-policy.service`, oneshot, `WantedBy=` and `After=`
+  `bluefin-homelab-apply.service`: it runs after every homelab apply, i.e.
+  every control-plane boot. `Restart=on-failure` (60 s) for a slow API.
+- Its script (`/etc/bluefin-pilot/eg-patch-policy`, kubectl and jq only,
+  as the control plane has no python or awk): if `envoy-gateway-config`
+  holds `extensionApis: {}`, set `enableEnvoyPatchPolicy: true` by
+  server-side apply (field manager `pilot-eg-patch-policy`, forced: the
+  homelab apply owns the field and takes it back at the next boot) and
+  restart the controller. Any other shape of `extensionApis` fails the
+  unit rather than guessing. Then wait up to 5 minutes for every
+  EnvoyPatchPolicy to be `Accepted`; if the flag was already set but a
+  policy is not accepted, restart the controller once and wait again.
+- Installed on an existing control plane by `mise
+  bluefin:pilot:eg-patch-policy` over SSH; `mise bluefin:pilot:bootstrap`
+  calls it last, so a new cluster gets it too.
+- Pass: after a control-plane reboot with no manual step, the flag is set,
+  `pilot-edge-quic-gro` is `Accepted` and HTTP/3 answers `200`.
