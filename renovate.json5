@@ -2,6 +2,10 @@
 // Runs via the Mend hosted Renovate GitHub App — install it on this repo; it reads this file.
 {
   $schema: "https://docs.renovatebot.com/renovate-schema.json",
+  // Paused for the Bluefin pilot's 72-hour soak (#179, Phase 5 step 5,
+  // 2026-12-07 to 12-10): no Renovate merge may move main before the soak's
+  // second Argo change. Remove this line afterwards.
+  enabled: false,
   extends: ["config:recommended", "docker:pinDigests"],
   timezone: "Etc/UTC",
   schedule: ["after 2am and before 6am"],
