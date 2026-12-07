@@ -362,3 +362,58 @@ completes within the configured window after it ends; restarted nodes
 clean; no failed units. Afterwards automatic updates and kured stay on for
 step 5 (F26 closes: a failed boot on a Kubernetes node now gets its kured
 reboot).
+
+## Step 5: 72-hour final soak
+
+Runs with everything steps 1-4 left on: v26.12.3412 on the local nodes,
+automatic updates (pinned, so nothing new is staged) and kured with its
+interlock. No synthetic load beyond the probes; the 48-hour capacity run is
+Phase 4b's.
+
+### Continuous evidence
+
+- **Uptime log, external**: a user timer on melog runs the fixture probes
+  every minute (nodes `Ready`, Applications Synced/Healthy, `echo` HTTP/2
+  and HTTP/3, `transfer`'s checksum file, the tailnet-only route) and
+  appends one CSV line each.
+- **Events**: a timer on the control plane appends `kubectl get events -A
+  -o json` every 5 minutes to `/var/log/pilot-p5-events.jsonl`, deduplicated
+  by event UID at the end (event retention is 1 hour).
+- **Host health at the end**: `systemctl --failed` and the journal's failed
+  units per boot on every local node, kubepods `memory.events`
+  (`oom_kill`), and eviction events.
+
+### Scheduled actions (T = start)
+
+| When | Action | Evidence |
+| --- | --- | --- |
+| T+1 h | **Argo change 1**: sync fixture `revision` 3 → 4, a signed commit pushed to `main` | Application history shows the commit; the consumer pod logs revision 4; no manual sync |
+| T+2 h | **Data change A**: `soak-data` Job writes `p5-soak-a.bin` (16 MiB random) into the backed-up video volume, sha256 recorded; the next scheduled backup is run S1 | S1's snapshot ID and time match the schedule |
+| T+24 h | **Worker restart through kured**: `touch /run/reboot-required` on the worker | kured drains and reboots; `Ready` with probes within 10 min |
+| T+26 h | **Data change B**: `p5-soak-a.bin` overwritten with new random data, `p5-soak-b.bin` added; the next scheduled backup is run S2 | S2 a new snapshot ID; then `soak-restore` restores S2 by ID and compares both files' sha256 with the recorded values |
+| T+36 h | **Control-plane restart through kured**: the same on the control plane | drained and rebooted; the keepers re-apply (#227, kured settings); `Ready` with probes within 10 min |
+| T+48 h | **WAN outage test** (Phase 4's): resilience fixture on, 10-minute tailnet outage, then 10-minute NIC outage on the edge, fixture removed after | edge `Ready` within 5 min of each restore; transfers resume with zero checksum mismatches; the long-lived stream survives |
+| T+50 h | **Argo change 2**: `revision` 4 → 5 | as change 1 |
+| T+72 h | End: collect and analyse | below |
+
+Both commits are prepared and signed ahead, then pushed at their time; if
+`main` has moved in between, the second is rebased (a signing touch).
+
+### Pass (plan)
+
+Argo CD history shows both commits applied, all Applications
+Synced/Healthy; S1 and S2 are new snapshots with timestamps on the
+schedule; the S2 restore matches both checksums; each restarted node
+`Ready` with probes within 10 minutes; the WAN outage criteria above; and
+zero unexplained failed units, data corruption, OOM kills or repeated
+evictions over the 72 hours. Probe gaps are explained by a scheduled action
+or they count against the soak.
+
+### Fixtures
+
+`provisioning/bluefin/fixtures/soak-data.yaml` (a Job on the control plane
+mounting the `video` PVC read-write, writing the named file from
+`/dev/urandom` and printing its sha256) and `soak-restore.yaml` (restic
+restores one snapshot ID's `p5-soak-*` files into an emptyDir, then prints
+their sha256). Both are applied by hand with the file name or snapshot ID
+substituted.

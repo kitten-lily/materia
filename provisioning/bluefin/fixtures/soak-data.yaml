@@ -1,0 +1,41 @@
+# Bluefin pilot (#179) Phase 5 step 5: change backed-up fixture data.
+# Writes 16 MiB of random data to @FILE@ in the video volume (backed up by the
+# media backup CronJob as /backup/video) and prints its sha256. Apply by hand:
+#   sed 's/@FILE@/p5-soak-a.bin/' soak-data.yaml | kubectl create -f -
+# then read `kubectl -n pilot-media logs job/soak-data-<file>`. The video PV is
+# local to the control plane, so the pod runs there; the Postgres image is the
+# one the backup's dump stage already pins (bash, head, sha256sum).
+apiVersion: batch/v1
+kind: Job
+metadata:
+  generateName: soak-data-
+  namespace: pilot-media
+  labels: {pilot.bluefin/soak: data}
+spec:
+  backoffLimit: 0
+  template:
+    spec:
+      restartPolicy: Never
+      nodeSelector: {kubernetes.io/hostname: bluefin-pilot-cp}
+      containers:
+      - name: write
+        image: docker.io/library/postgres:18.7@sha256:2ea8630df176ad090ec92136dee850397c5af8781e4bcf2e4162593691c61bbc
+        command:
+        - bash
+        - -c
+        - |
+          set -euo pipefail
+          f=/video/@FILE@
+          head -c 16777216 /dev/urandom > "$f.tmp"
+          mv "$f.tmp" "$f"
+          sync
+          echo "written $(date -u +%FT%TZ)"
+          sha256sum "$f"
+        volumeMounts:
+        - {name: video, mountPath: /video}
+        resources:
+          requests: {cpu: 50m, memory: 32Mi}
+          limits: {memory: 64Mi}
+      volumes:
+      - name: video
+        persistentVolumeClaim: {claimName: video}

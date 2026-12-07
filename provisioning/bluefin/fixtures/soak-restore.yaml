@@ -1,0 +1,50 @@
+# Bluefin pilot (#179) Phase 5 step 5: restore one snapshot's soak files.
+# Restores /backup/video/p5-soak-* from snapshot @SNAPSHOT@ into an emptyDir
+# and prints their sha256, to compare with the values soak-data.yaml printed.
+# Apply by hand:
+#   sed 's/@SNAPSHOT@/<id>/' soak-restore.yaml | kubectl create -f -
+# then read `kubectl -n pilot-media logs job/soak-restore-<suffix> -c sums`.
+# Uses the existing Kubernetes secrets; decrypts nothing itself.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  generateName: soak-restore-
+  namespace: pilot-media
+  labels: {pilot.bluefin/soak: restore}
+spec:
+  backoffLimit: 0
+  template:
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      nodeSelector: {kubernetes.io/hostname: bluefin-pilot-cp}
+      initContainers:
+      - name: restic-restore
+        image: ghcr.io/kitten-lily/materia/restic-backup@sha256:21670b45e7c542be444dfec2d3d17a2379aad1ab5e26dccaa2cd1bfe48acf38e
+        command: [/usr/bin/restic]
+        args: [restore, "@SNAPSHOT@", --include, "/backup/video/p5-soak-*", --target, /restore]
+        env:
+        - {name: RESTIC_REPOSITORY, value: "rest:http://rest-server.pilot-backup.svc.cluster.local:8000/pilot-media"}
+        - name: RESTIC_PASSWORD
+          valueFrom: {secretKeyRef: {name: backup, key: restic-password}}
+        - {name: RESTIC_CACHE_DIR, value: /tmp/restic-cache}
+        volumeMounts:
+        - {name: restore, mountPath: /restore}
+        - {name: tmp, mountPath: /tmp}
+        resources:
+          requests: {cpu: 100m, memory: 256Mi}
+          limits: {memory: 256Mi}
+      containers:
+      - name: sums
+        image: docker.io/library/postgres:18.7@sha256:2ea8630df176ad090ec92136dee850397c5af8781e4bcf2e4162593691c61bbc
+        command: [bash, -c, 'cd /restore/backup/video && sha256sum p5-soak-*']
+        volumeMounts:
+        - {name: restore, mountPath: /restore}
+        resources:
+          requests: {cpu: 50m, memory: 32Mi}
+          limits: {memory: 64Mi}
+      volumes:
+      - name: restore
+        emptyDir: {sizeLimit: 256Mi}
+      - name: tmp
+        emptyDir: {sizeLimit: 512Mi}
