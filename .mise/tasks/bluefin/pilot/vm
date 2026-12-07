@@ -3,7 +3,7 @@
 #MISE description="Create, install, start and stop the local Bluefin pilot VMs on the workstation (#179)"
 
 #USAGE arg "<action>" help="create | install | start | rehearse | stop | destroy | status"
-#USAGE flag "--vm <name>" help="Pilot VM: bluefin-pilot-cp, bluefin-pilot-node, bluefin-pilot-edge or bluefin-pilot-cp-restore (Phase 5)"
+#USAGE flag "--vm <name>" help="Pilot VM: bluefin-pilot-cp, bluefin-pilot-node, bluefin-pilot-edge, or the Phase 5 VMs bluefin-pilot-cp-restore and bluefin-pilot-ab"
 #USAGE flag "--size <bytes>" help="create: exact OS disk size in bytes (edge only, required)"
 #USAGE flag "--fresh" help="rehearse: replace the previous rehearsal disk and firmware variables"
 #USAGE flag "--resume" help="rehearse: boot the existing rehearsal disk again"
@@ -36,6 +36,9 @@ case "$_vm" in
   # Phase 5 step 1: the isolated etcd-restore target; the control plane's
   # Ignition (hostname bluefin-pilot-cp) and no data disks.
   bluefin-pilot-cp-restore) _cpus=4; _mem=8192; _os_size=64G; _data=(); _ssh=2213; _id=13; _probe=5 ;;
+  # Phase 5 step 3: the disposable A/B fallback VM, a single-node lan
+  # control plane installed from the previous release so it can update.
+  bluefin-pilot-ab) _cpus=2; _mem=4096; _os_size=40G; _data=(); _ssh=2214; _id=14; _probe=6 ;;
   *) echo "error: unknown pilot VM '$_vm'" >&2; exit 1 ;;
 esac
 
@@ -47,6 +50,11 @@ _render="${_cache}/render/${_vm}"
 [[ "$_vm" == bluefin-pilot-cp-restore ]] && _render="${_cache}/render/bluefin-pilot-cp"
 _installer="${_cache}/${_rel}/bluefin-server-installer_26.12.3412.raw"
 _installer_sha=7d2f94a16a4004b9545d92b9f231a332e4275b6f0afff0432ef68fa4df60b354
+if [[ "$_vm" == bluefin-pilot-ab ]]; then
+  _rel=v26.11.2506
+  _installer="${_cache}/${_rel}/bluefin-server-installer_26.11.2506.raw"
+  _installer_sha=68bac3c0e9ab4312b3e1d1d1a7b786916253fe619b30db0d0fe8c1da3525db14
+fi
 _code=/usr/share/edk2/ovmf/OVMF_CODE_4M.secboot.fd
 _vars_tmpl=/usr/share/edk2/ovmf/OVMF_VARS_4M.secboot.fd
 _mac_wan="52:54:00:77:01:${_id}"

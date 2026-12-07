@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #MISE description="Render a Bluefin pilot node's Ignition config from the pinned homelab template (#179)"
 
-#USAGE flag "--vm <name>" help="Pilot VM: bluefin-pilot-cp, bluefin-pilot-node or bluefin-pilot-edge"
+#USAGE flag "--vm <name>" help="Pilot VM: bluefin-pilot-cp, bluefin-pilot-node, bluefin-pilot-edge, or bluefin-pilot-ab (Phase 5 step 3, lan only)"
 #USAGE flag "--topology <topology>" default="lan" help="lan (Phase 1: shared segment, static IPs) or tailnet (Phase 2: Tailscale only)"
 #USAGE flag "--tailnet-suffix <suffix>" help="tailnet MagicDNS suffix (default: from this workstation's tailscale status)"
 #USAGE flag "--data-fs-uuid <uuid>" help="ext4 UUID of pilot_data/data (tailnet control plane only)"
@@ -20,16 +20,23 @@ _kubelet_extra=
 case "$_vm" in
   bluefin-pilot-cp) _role=control-plane; _ip=10.77.0.10; _mac_lan=52:54:00:77:00:10 ;;
   bluefin-pilot-node) _role=node; _ip=10.77.0.11; _mac_lan=52:54:00:77:00:11 ;;
+  # Phase 5 step 3: disposable single-node control plane on its own lan
+  # segment, on the previous release so it can take a boot-counted update.
+  bluefin-pilot-ab) _role=control-plane; _ip=10.77.0.14; _mac_lan=52:54:00:77:00:14 ;;
   bluefin-pilot-edge)
     _role=node; _ip=; _mac_lan=
     _kubelet_extra=' --node-labels=pilot.bluefin/edge=true --register-with-taints=pilot.bluefin/edge=true:NoSchedule'
     ;;
-  *) echo "error: unknown pilot VM '$_vm' (expected bluefin-pilot-cp, bluefin-pilot-node or bluefin-pilot-edge)" >&2; exit 1 ;;
+  *) echo "error: unknown pilot VM '$_vm' (expected bluefin-pilot-cp, bluefin-pilot-node, bluefin-pilot-edge or bluefin-pilot-ab)" >&2; exit 1 ;;
 esac
 
 _topology="${usage_topology:-lan}"
 case "$_topology" in lan|tailnet) ;; *) echo "error: --topology must be lan or tailnet" >&2; exit 1 ;; esac
 
+if [[ "$_vm" == bluefin-pilot-ab && "$_topology" != lan ]]; then
+  echo "error: bluefin-pilot-ab requires --topology lan" >&2
+  exit 1
+fi
 if [[ "$_vm" == bluefin-pilot-edge && "$_topology" != tailnet ]]; then
   echo "error: bluefin-pilot-edge requires --topology tailnet" >&2
   exit 1
@@ -50,6 +57,8 @@ if [[ -v usage_backup_fs_uuid ]]; then
 fi
 
 _rel=v26.12.3412
+_k8s=v1.35.11
+[[ "$_vm" == bluefin-pilot-ab ]] && { _rel=v26.11.2506; _k8s=v1.35.10; }
 _repo="$(git rev-parse --show-toplevel)"
 _cache="${HOME}/.cache/bluefin-pilot"
 _relcache="${_cache}/${_rel}"
@@ -57,6 +66,8 @@ _secrets="${_cache}/secrets"
 _out="${_cache}/render/${_vm}"
 _butane=(mise exec butane@0.29.0 -- butane --strict)
 _cp_ip=10.77.0.10
+_cp_name=bluefin-pilot-cp
+[[ "$_vm" == bluefin-pilot-ab ]] && { _cp_ip="$_ip"; _cp_name="$_vm"; }
 _metallb=10.77.0.240-10.77.0.250
 
 # sha256 of the pinned release's templates (results, Phase 0 step 3 repeat).
@@ -127,19 +138,19 @@ localAPIEndpoint:
   advertiseAddress: ${_cp_ip}
   bindPort: 6443
 nodeRegistration:
-  name: bluefin-pilot-cp
+  name: ${_cp_name}
   criSocket: unix:///run/containerd/containerd.sock
 ---
 apiVersion: kubeadm.k8s.io/v1beta4
 kind: ClusterConfiguration
 clusterName: bluefin
-kubernetesVersion: v1.35.11
+kubernetesVersion: ${_k8s}
 imageRepository: registry.k8s.io
 controlPlaneEndpoint: ${_cp_ip}:6443
 apiServer:
   certSANs:
   - ${_cp_ip}
-  - bluefin-pilot-cp
+  - ${_cp_name}
 networking:
   dnsDomain: cluster.local
   podSubnet: 10.244.0.0/16
