@@ -9,7 +9,7 @@ kind: ConfigMap
 metadata:
   name: sync-fixture
 data:
-  revision: "3"
+  revision: "4"
 ---
 apiVersion: apps/v1
 kind: Deployment
