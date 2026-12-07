@@ -268,3 +268,6 @@ echo "== root Application"
 
 echo "== EnvoyPatchPolicy keeper (#227)"
 mise run bluefin:pilot:eg-patch-policy
+
+echo "== kured settings keeper (Phase 5 step 4)"
+mise run bluefin:pilot:kured-config

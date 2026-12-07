@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+#MISE description="Install the control plane's kured settings keeper unit over SSH and run it once (#179 Phase 5)"
+
+# Design: specs/plans/bluefin-server-pilot-phase5.md ("Step 4"). Idempotent.
+# bluefin-homelab-apply resets the kured DaemonSet at every control-plane
+# boot; pilot-kured-config.service runs after it and re-adds the blocking-pod
+# selector and period. Also called by
+# `mise bluefin:pilot:bootstrap`.
+set -euo pipefail
+
+_repo="$(git rev-parse --show-toplevel)"
+_src="${_repo}/provisioning/bluefin/kured-config"
+_ssh=(ssh -F "${HOME}/.cache/bluefin-pilot/secrets/ssh_config" bluefin-pilot-cp)
+
+"${_ssh[@]}" 'mkdir -p /etc/bluefin-pilot && cat > /etc/bluefin-pilot/.kured-config.tmp' < "${_src}/kured-config.sh"
+"${_ssh[@]}" 'cat > /etc/systemd/system/.pilot-kured-config.service.tmp' < "${_src}/pilot-kured-config.service"
+"${_ssh[@]}" 'set -e
+  install -m 0755 /etc/bluefin-pilot/.kured-config.tmp /etc/bluefin-pilot/kured-config
+  install -m 0644 /etc/systemd/system/.pilot-kured-config.service.tmp /etc/systemd/system/pilot-kured-config.service
+  rm -f /etc/bluefin-pilot/.kured-config.tmp /etc/systemd/system/.pilot-kured-config.service.tmp
+  systemctl daemon-reload
+  systemctl enable pilot-kured-config.service
+  systemctl start pilot-kured-config.service
+  journalctl -u pilot-kured-config.service -b -q --no-pager -o cat | grep "^pilot-kured-config:" | tail -3'
+echo "kured-config: installed and run"

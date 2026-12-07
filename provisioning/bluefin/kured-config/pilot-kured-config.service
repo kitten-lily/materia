@@ -1,0 +1,18 @@
+# Bluefin pilot (#179, Phase 5 step 4): keep kured's blocking-pod selector and
+# period. bluefin-homelab-apply resets the kured DaemonSet at every
+# control-plane boot; this runs after it every time.
+# Design: specs/plans/bluefin-server-pilot-phase5.md ("Step 4").
+[Unit]
+Description=Bluefin pilot: re-apply kured's blocking-pod selector after the homelab apply
+After=bluefin-homelab-apply.service
+ConditionPathExists=/etc/kubernetes/admin.conf
+
+[Service]
+Type=oneshot
+ExecStart=/etc/bluefin-pilot/kured-config
+TimeoutStartSec=15min
+Restart=on-failure
+RestartSec=60
+
+[Install]
+WantedBy=bluefin-homelab-apply.service
