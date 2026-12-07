@@ -18,7 +18,7 @@ Since Phase 5 step 2 (2026-12-06) the local nodes run, and the tooling pins,
 | 3 — Persistent services as Kubernetes workloads | **pass** 2026-11-22: steps 0–6 all pass; step 1's push-to-rollout passes only with tuned polling (miss at the template's 412 s); findings F7–F11 | below |
 | 4 — Hetzner edge worker | **pass** 2026-12-03: both arms pass steps 3–5 on the cpx22 (F19–F23); **Envoy chosen** (operator, 2026-12-03); server deleted 2026-12-03 | below |
 | 4b — Edge on a hostup.se VPS XS | steps 1-5 **pass** 2026-12-06: 48 h, 6,912,000 requests all `200`, transfers 245/257 Mbit/s, steal ≤ 2.1 %; **production edge: VPS XS** (operator, 2026-12-06) (step 1 after F25: slow first-boot discard, worked around); TPM 2.0; direct tailnet path 14 ms, `readyz` p95 51 ms; Envoy arm only, compared against the cpx22 (a cx23 check was dropped: no UEFI, F1) | below |
-| 5 — Updates, failures, recovery | in progress: step 1 **pass** 2026-12-06 (etcd snapshot restored into an isolated VM, `readyz` in 12 min 38 s, fixture checksums, PVCs and object counts match); step 2 **pass** 2026-12-06 (worker then control plane to **v26.12.3412**, Kubernetes v1.35.11 incl. `kubeadm upgrade apply`; probes passing 60 s / 7 min 55 s after reboot; upstream #708 repart `No changes.` on real disks; edge served 300/300 through the control-plane reboot); #227 kept by a control-plane unit, HTTP/3 survives a reboot unattended; control plane moved to adora, both local VMs persistent user units | below |
+| 5 — Updates, failures, recovery | in progress: step 1 **pass** 2026-12-06 (etcd snapshot restored into an isolated VM, `readyz` in 12 min 38 s, fixture checksums, PVCs and object counts match); step 2 **pass** 2026-12-06 (worker then control plane to **v26.12.3412**, Kubernetes v1.35.11 incl. `kubeadm upgrade apply`; probes passing 60 s / 7 min 55 s after reboot; upstream #708 repart `No changes.` on real disks; edge served 300/300 through the control-plane reboot); step 3 **pass** 2026-12-06 (crash-looping pod: release blessed; failed host unit without kubelet: three tries, fallback to 26.11.2506 in 9 min 34 s, data intact; with kubelet running only a kured flag, F26; gate covers ~10 s of boot, F27); #227 kept by a control-plane unit, HTTP/3 survives a reboot unattended; control plane moved to adora, both local VMs persistent user units | below |
 | 6 — Krytis runner (optional) | not started | |
 
 ## Phase 0 — 2026-11-09
@@ -1475,7 +1475,73 @@ tables unchanged. Afterwards `render`, `vm` (installer sha256
 `7d2f94a1…b354`), `bootstrap` and `lvm2-sysext` moved their pin to
 v26.12.3412 (`kubernetesVersion: v1.35.11` in the rendered `init.yaml`).
 
+### Step 3: A/B fallback and the boot health gate, 2026-12-06 — pass
+
+Disposable `bluefin-pilot-ab` on melog: a single-node control plane on the
+Phase 1 `lan` topology (10.77.0.14, no tailnet), installed from the
+v26.11.2506 installer with transfers pinned to it (`vm`/`render` gained the
+VM and its release override). Cluster up 9 minutes after first boot.
+Boot deadline shortened to 3 minutes by a drop-in; persistent journal; a
+marker file in `/var` (sha256 recorded) and a ConfigMap written first.
+
+On this fresh install the firmware booted the installer's BLS entry
+`bluefin-server-commit_1.26.11.2506.conf`, not the type-2 UKI
+(`bluefin-server-26.11.2506+3-0.efi`), so that first boot was not counted
+(`systemd-bless-boot status`: `clean`).
+
+Injection and recovery commands (on the VM, as root):
+- update: `sed -i 's|/v26.11.2506/|/v26.12.3412/|' /etc/sysupdate.d/*.transfer`;
+  `updatectl update host`; `systemctl reboot`;
+- re-arm the counter (what sysupdate itself writes): `mv
+  /boot/EFI/Linux/bluefin-server-26.12.3412.efi
+  /boot/EFI/Linux/bluefin-server-26.12.3412+3-0.efi`;
+- failing host unit: `pilot-ab-fail.service`, oneshot,
+  `WantedBy=multi-user.target`, `ExecStart=/bin/sh -c '! grep -qx
+  "VERSION_ID=26.12.3412" /usr/lib/os-release'` (fails under 26.12.3412
+  only);
+- no kubelet: `systemctl mask kubelet.service`; recovery: `systemctl unmask
+  kubelet.service && systemctl start kubelet.service`.
+
+| Round | Setup | Result |
+| --- | --- | --- |
+| 1 | Crash-looping pod (`RunContainerError`), kubelet running; update to 26.12.3412, reboot 19:42:01 | `Health check: no failed units`, **`Marked boot as 'good'` at 9.7 s** of uptime; UKI renamed `bluefin-server-26.12.3412.efi`; node `Ready` on kubelet v1.35.11 while the pod kept failing: **pass** (a crash-looping pod does not roll the OS back) |
+| 2 | Counter re-armed, failing unit enabled, kubelet running; reboot 19:42:43 | unit failed at 9.06 s, health check `1 units have failed`, entry `+2-1` `indeterminate`; at 183 s the deadline logged `…kubelet.service is active: flagged /run/reboot-required for kured to drain and reboot` and **did not reboot**; with kured off the node stays on the unblessed image (F26) |
+| 3 | Re-armed, failing unit, kubelet masked; reboot 19:47:25 | tries at 19:47:34, 19:50:46 and 19:53:50, each: unit failed, deadline reboot ~3 min later (the last: `its boot entry is dirty; rebooting so systemd-boot falls back after the last try`); **19:56:59 booted 26.11.2506**, no failed units, marked `good` at 19:57:06 (9 min 34 s after the reboot): **pass** |
+
+After the fallback: `bootctl` current entry `bluefin-server-26.11.2506.efi`,
+Secure Boot `enabled (user)`, `VERSION_ID=26.11.2506`, `systemctl --failed`
+empty, the spent entry `bluefin-server-26.12.3412+0-3.efi` left on the ESP,
+and the console banner `26.12.3412 failed its boot tries, staying on
+26.11.2506`. Data: the `/var` marker's sha256 `OK`, the ConfigMap intact.
+Recovery: kubelet unmasked and started, node `Ready` on v1.35.10, every pod
+back except the deliberate crash loop. No application-schema rollback is
+inferred from the OS fallback. VM destroyed afterwards.
+
 ## Findings
+
+**F27 — The boot health gate judges only the first ~10 s of a boot.**
+`systemd-boot-check-no-failures` runs once, after `multi-user.target`, and
+`systemd-bless-boot` marks the entry good right after: at 9.7 s of uptime in
+Phase 5 step 3, before the kubelet had pods running. A unit that fails
+later (the #227 keeper runs at ~95 s, after the homelab apply; a kubelet
+that dies later; anything in the cluster) cannot keep a bad release from
+being blessed, and a crash-looping pod never could. So the gate catches a
+release that breaks early boot, not one that breaks the node's job. A later
+health signal (for example a unit ordered before `boot-complete.target` that
+waits for the node to be `Ready`) would be the way to widen it; upstream
+candidate, not filed.
+
+**F26 — On a Kubernetes node with kured off, a failed boot never rolls
+back.** `bluefin-boot-deadline` reboots an unblessed boot-counted boot only
+when no kubelet (or k0s) is running; with kubelet up it touches
+`/run/reboot-required` and leaves the drain and reboot to kured (Phase 5
+step 3, round 2, verbatim in the results). The pilot has run with
+`HOMELAB_KURED=no` since Phase 1, so a node whose new release fails a host
+unit stays on that release, unblessed, until someone reboots it; with the
+kubelet absent the same failure falls back in three tries (round 3). F3's
+"any failed unit by the deadline reboots" is true only without a running
+kubelet. Step 4 enables kured, which closes this; until then a manual
+`systemctl reboot` (three times) is the rollback.
 
 **F25 — On HostUp, first-boot repart outlasts the initrd's 90 s wait for
 the root device, and the node boot-loops.** Bluefin's repart definitions
@@ -1757,3 +1823,5 @@ bow hardware test.
   *any* failed unit by the deadline reboots, and systemd-boot then falls
   back. A single failing Materia-managed container after an OS update could
   therefore roll the OS back. Phase 5 should test this deliberately.
+  **Tested in Phase 5 step 3:** true only without a running kubelet (F26),
+  and only for units failed by ~10 s into the boot (F27).

@@ -219,3 +219,65 @@ of its reboot (plan threshold); no failed units; the backup run and the
 data checks pass; the partition table unchanged. If a new boot fails,
 boot counting falls back to 26.11.2506 (the deliberate test of that is
 step 3); a manual fallback is `bootctl set-oneshot` on the old entry.
+
+## Step 3: A/B fallback and the boot health gate, disposable VM
+
+### What upstream actually does (v26.12.3412 source, read 2026-12-06)
+
+- sysupdate installs the new UKI as `bluefin-server-<ver>+3-0.efi`;
+  systemd-boot uses up one try per boot; `systemd-bless-boot` drops the
+  counter once `boot-complete.target` is reached, which
+  `systemd-boot-check-no-failures.service` blocks while any unit has
+  failed.
+- `bluefin-boot-deadline.timer` (boot-counted boots only, `OnBootSec=15min`,
+  changeable by drop-in) runs `bluefin-boot-deadline`. On a boot that is
+  still not blessed: a reboot lock (`/run/reboot-lock`, `/etc/reboot-lock`)
+  holds it; **if kubelet or k0s is running, it only touches
+  `/run/reboot-required` for kured** (a kubelet that failed or crash-loops
+  does not count); otherwise it reboots, and after the last try
+  systemd-boot falls back to the previous UKI. The last try ("dirty")
+  reboots only if another UKI can be booted.
+- So F3 is incomplete for Kubernetes nodes: with kubelet up and kured off
+  (the pilot's setting since Phase 1), a failed host unit leaves the node
+  on the unblessed image with only the sentinel. The plan's expectation
+  ("a failed host unit must trigger the deadline reboot and fallback") holds
+  only without a running kubelet, or with kured enabled (step 4).
+- Upstream's own end-to-end check, `scripts/dogfood-installer.sh`, needs dev
+  keys and a stick install; this step uses the same mechanism (a staged,
+  signed update and its boot counter) with the official releases.
+
+### Target
+
+`bluefin-pilot-ab` on melog: a single-node control plane on the Phase 1
+`lan` topology (static LAN IP 10.77.0.14 on its own segment, user-mode NIC
+for internet), installed from the **v26.11.2506** installer with transfers
+pinned to v26.11.2506, so the update to v26.12.3412 (both vetted) creates
+a boot-counted entry. No tailnet, no auth key, not part of the pilot
+cluster. `vm` and `render` gain the VM, with its release override.
+Deadline shortened to 3 minutes by a drop-in. Persistent journal; a marker
+file in `/var` and a ConfigMap written before the first update to check
+that data survives.
+
+### Rounds (one update, the counter re-armed by renaming the UKI back to `+3-0`, which is what sysupdate itself writes)
+
+1. **Crash-looping pod, kubelet running.** A Deployment whose container
+   exits 1. `sysupdate` to v26.12.3412, reboot. Expected: no failed unit,
+   `boot-complete.target` reached, entry blessed (counter gone), node stays
+   on 26.12.3412 while the pod is in `CrashLoopBackOff`.
+2. **Failed host unit, kubelet running.** Re-arm the counter; add a host
+   unit that fails only under 26.12.3412 (`Before=boot-complete.target`).
+   Reboot. Expected (upstream design): not blessed; at the deadline
+   `bluefin-boot-deadline` logs the failed unit and touches
+   `/run/reboot-required`; no reboot (kured off).
+3. **Failed host unit, no kubelet.** Re-arm; `kubelet` masked; the failing
+   unit stays. Expected: deadline reboot on each try (`+2-1`, `+1-2`,
+   `+0-3`), then systemd-boot boots 26.11.2506; there the unit does not
+   fail. Verify `bootctl status`, `/usr/lib/os-release`, `systemctl
+   --failed`, the marker file, and that the 26.12.3412 entry is spent.
+   Recovery: unmask kubelet, node `Ready` on 26.11.2506 with its ConfigMap.
+
+Record for each boot: the UKI file names on the ESP, `systemd-bless-boot
+status`, the deadline's journal line, and timestamps. Pass: rounds 1 and 3
+as expected (the plan's two outcomes), round 2 recorded as found. Data (the
+marker and the ConfigMap) intact after fallback. No application-schema
+rollback is inferred from the OS fallback. Cleanup: destroy the VM.
