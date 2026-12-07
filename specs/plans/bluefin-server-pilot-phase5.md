@@ -281,3 +281,84 @@ status`, the deadline's journal line, and timestamps. Pass: rounds 1 and 3
 as expected (the plan's two outcomes), round 2 recorded as found. Data (the
 marker and the ConfigMap) intact after fallback. No application-schema
 rollback is inferred from the OS fallback. Cleanup: destroy the VM.
+
+## Step 4: drain, control-plane outage, and automatic updates with interlocks
+
+### Facts (v26.12.3412 and kured 1.23.0 source, read 2026-12-07)
+
+- On a Kubernetes node upstream already routes every update reboot through
+  kured: `systemd-sysupdate.service` runs `bluefin-host kured-flag` after
+  each run (it touches `/run/reboot-required` when an update is staged),
+  and `systemd-sysupdate-reboot.service` stands down while kubelet runs
+  (`ExecCondition=bluefin-host kube-interlock`) and while
+  `/run/reboot-lock` or `/etc/reboot-lock` exists. kured ignores those
+  files. So the sysupdate path needs only verifying; the kured path needs
+  the interlock.
+- The homelab kured add-on offers only the reboot window
+  (`HOMELAB_KURED_*_TIME`, `_REBOOT_DAYS`, `_TIME_ZONE`); no
+  `--blocking-pod-selector`, and the default `--period` is 60 minutes. Its
+  DaemonSet tolerates only the control-plane taint, so **kured never runs
+  on the edge** (`pilot.bluefin/edge:NoSchedule`): enabling it cannot
+  reboot the production edge.
+- kured reads `KURED_<FLAG>` environment variables, but only for int,
+  string, bool, duration, regexp and stringSlice flags; the blocking-pod
+  selector is a stringArray (`Unsupported flag type`), so it has to be an
+  argument. The homelab apply re-applies the DaemonSet with forced
+  server-side apply at every control-plane boot (as with F22), so an added
+  argument does not survive on its own.
+
+### Tooling: kured settings kept after every homelab apply
+
+`pilot-kured-config.service` on the control plane, built like the #227
+keeper (wanted by and ordered after `bluefin-homelab-apply.service`,
+`Restart=on-failure`): if the kured DaemonSet exists and lacks them, it
+appends `--blocking-pod-selector=pilot.bluefin/reboot-block=true` and
+`--period=5m` (the pilot's test cadence) to its arguments with a JSON patch,
+then waits for the rollout. Installed by `mise bluefin:pilot:kured-config`;
+`bootstrap` calls it after the #227 keeper. An upstream homelab option for
+these settings would replace it (to propose, like #770).
+
+### Part A: drain and control-plane outage under load (kured still off)
+
+1. **Drain during a backup.** Start a backup Job; while restic writes to
+   the REST server on the worker, `kubectl drain` the worker. Expected: the
+   REST server is evicted, the backup run fails and retries (backoffLimit
+   2); after `uncordon` a backup run completes with a new snapshot;
+   `restic check` clean.
+2. **Control plane down during load.** The 40 req/s public probe running,
+   stop the control plane for 10 minutes (`systemctl --user stop
+   bluefin-pilot-vm@cp` on adora, the clean QMP poweroff) across a backup
+   schedule (`*/30`). Expected: the edge keeps serving; the missed CronJob
+   run starts when the controller is back; worker and edge stay `Ready`;
+   the control plane `Ready` with probes passing within 10 minutes of its
+   start.
+
+### Part B: automatic updates and reboots on, with interlocks
+
+1. `HOMELAB_KURED=yes` in the control plane's `homelab.conf`, homelab apply
+   restarted; `kured-config`; kured runs on the control plane and the
+   worker only, with both arguments, also after a control-plane reboot.
+2. Unmask and enable `systemd-sysupdate.timer` and
+   `systemd-sysupdate-reboot.timer` on the control plane and the worker
+   (masked since Phase 1). With the transfers pinned to v26.12.3412, which
+   is installed, a run stages nothing: `systemctl start
+   systemd-sysupdate.service` once on each node, checked to leave no
+   `/run/reboot-required`.
+3. **Interlock test on the worker.** A blocker Job pinned to the worker,
+   labelled `pilot.bluefin/reboot-block=true`, sleeping 20 minutes. Then
+   flag the reboot as an update would (`touch /run/reboot-required`) and
+   run the sysupdate reboot by hand twice, with and without
+   `/run/reboot-lock`.
+   Expected: kured logs the reboot as blocked by the pod at each period
+   and does not reboot; `systemd-sysupdate-reboot.service` is skipped by
+   its lock condition, then by `kube-interlock`. When the Job finishes,
+   kured takes its lock, cordons, drains and reboots the worker within one
+   period (5 minutes); the worker returns `Ready` and uncordoned, the
+   sentinel gone. Journal and timestamps are the evidence.
+
+Pass (plan): the reboot stays deferred on each path while the job runs and
+completes within the configured window after it ends; restarted nodes
+`Ready` with probes passing within 10 minutes; backups succeed and check
+clean; no failed units. Afterwards automatic updates and kured stay on for
+step 5 (F26 closes: a failed boot on a Kubernetes node now gets its kured
+reboot).

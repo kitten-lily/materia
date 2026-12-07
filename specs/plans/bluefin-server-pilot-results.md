@@ -18,7 +18,7 @@ Since Phase 5 step 2 (2026-12-06) the local nodes run, and the tooling pins,
 | 3 — Persistent services as Kubernetes workloads | **pass** 2026-11-22: steps 0–6 all pass; step 1's push-to-rollout passes only with tuned polling (miss at the template's 412 s); findings F7–F11 | below |
 | 4 — Hetzner edge worker | **pass** 2026-12-03: both arms pass steps 3–5 on the cpx22 (F19–F23); **Envoy chosen** (operator, 2026-12-03); server deleted 2026-12-03 | below |
 | 4b — Edge on a hostup.se VPS XS | steps 1-5 **pass** 2026-12-06: 48 h, 6,912,000 requests all `200`, transfers 245/257 Mbit/s, steal ≤ 2.1 %; **production edge: VPS XS** (operator, 2026-12-06) (step 1 after F25: slow first-boot discard, worked around); TPM 2.0; direct tailnet path 14 ms, `readyz` p95 51 ms; Envoy arm only, compared against the cpx22 (a cx23 check was dropped: no UEFI, F1) | below |
-| 5 — Updates, failures, recovery | in progress: step 1 **pass** 2026-12-06 (etcd snapshot restored into an isolated VM, `readyz` in 12 min 38 s, fixture checksums, PVCs and object counts match); step 2 **pass** 2026-12-06 (worker then control plane to **v26.12.3412**, Kubernetes v1.35.11 incl. `kubeadm upgrade apply`; probes passing 60 s / 7 min 55 s after reboot; upstream #708 repart `No changes.` on real disks; edge served 300/300 through the control-plane reboot); step 3 **pass** 2026-12-06 (crash-looping pod: release blessed; failed host unit without kubelet: three tries, fallback to 26.11.2506 in 9 min 34 s, data intact; with kubelet running only a kured flag, F26; gate covers ~10 s of boot, F27); #227 kept by a control-plane unit, HTTP/3 survives a reboot unattended; control plane moved to adora, both local VMs persistent user units | below |
+| 5 — Updates, failures, recovery | in progress: step 1 **pass** 2026-12-06 (etcd snapshot restored into an isolated VM, `readyz` in 12 min 38 s, fixture checksums, PVCs and object counts match); step 2 **pass** 2026-12-06 (worker then control plane to **v26.12.3412**, Kubernetes v1.35.11 incl. `kubeadm upgrade apply`; probes passing 60 s / 7 min 55 s after reboot; upstream #708 repart `No changes.` on real disks; edge served 300/300 through the control-plane reboot); step 3 **pass** 2026-12-06 (crash-looping pod: release blessed; failed host unit without kubelet: three tries, fallback to 26.11.2506 in 9 min 34 s, data intact; with kubelet running only a kured flag, F26; gate covers ~10 s of boot, F27); step 4 **pass** 2026-12-07 (drain mid-backup: restic retried and finished, check and restore clean; control plane down 10 min: 60,000/60,000 edge requests `200`, missed backup ran on return; kured and sysupdate timers on, kured blocked by a labelled pod at every period and rebooted 3 min 33 s after it ended); #227 kept by a control-plane unit, HTTP/3 survives a reboot unattended; control plane moved to adora, both local VMs persistent user units | below |
 | 6 — Krytis runner (optional) | not started | |
 
 ## Phase 0 — 2026-11-09
@@ -1517,6 +1517,67 @@ Recovery: kubelet unmasked and started, node `Ready` on v1.35.10, every pod
 back except the deliberate crash loop. No application-schema rollback is
 inferred from the OS fallback. VM destroyed afterwards.
 
+### Step 4: drain, control-plane outage, automatic updates with interlocks, 2026-12-07 — pass
+
+**A1, drain during a backup.** A backup Job started 05:43:59; restic was
+running by 05:44:03 and the worker was drained at 05:44:07-05:44:10 (REST
+server, edge backend, blob server and the Envoy Gateway controller
+evicted; the REST server `Pending` on the cordoned node). The backup itself
+had already saved snapshot `6b669134` (incremental, ~4 s); the drain landed
+in the wrapper's `forget --prune`, which restic retried with growing
+backoff (`Load(<config/0000000000>…) operation successful after 8
+retries`) and finished 27 s after the uncordon (05:47:13). The pod never
+failed, so the Job's retries were not needed. A follow-up backup saved
+`ada4ea33`; the Phase 3 `backup-restore-check.yaml`: `restic check
+--read-data` `no errors were found`, 67 files (305.7 MiB) restored, all
+verify lines `PASS` (dump artifacts, PostgreSQL dump load, exact table
+counts, marker rows): **pass**.
+
+**A2, control plane down 10 minutes under load.** 40 req/s over 240
+connections on the public edge for 1,500 s from 05:52:42; the control plane
+stopped through its user unit on the second workstation (`systemctl --user
+stop bluefin-pilot-vm@cp`: `system_powerdown sent`, `guest powered off`,
+05:55:27-05:57:02), started 06:07:02-06:08:03; API `readyz` 06:08:27.
+- **60,000/60,000 requests `200`**, p50 and p95 30 ms; `echo` `200` at
+  every minute of the outage.
+- The tailnet-only route answered nothing while the control plane was down:
+  its Envoy and Tailscale proxy pods run there (placement, not a fault; the
+  public edge does not depend on them).
+- The 06:00 backup, missed during the outage, was created as soon as the
+  controller returned (`backup-29943720`) and completed in 42 s.
+- All probes passing at 06:09:43, **1 min 40 s after the start**: **pass**.
+
+**B1-B2, automatic updates and kured on.** `HOMELAB_KURED=yes` and a homelab
+apply (06:18:03); `mise bluefin:pilot:kured-config` added
+`--blocking-pod-selector=pilot.bluefin/reboot-block=true` and `--period=5m`
+(`pilot-kured-config.service`). kured runs on the control plane and the
+worker, **not on the edge** (2 desired). `systemd-sysupdate.timer` and
+`systemd-sysupdate-reboot.timer` unmasked and enabled on both local nodes;
+a sysupdate run on each: `success`, nothing staged, no
+`/run/reboot-required`. After a control-plane reboot (06:47:19) the homelab
+apply reset the DaemonSet at 180.8 s and the keeper restored both
+arguments at 181.0 s (rolled out by 247.8 s); probes passing 5 min 53 s
+after the reboot.
+
+**B3, interlocks on the worker.** Blocker Job pinned to the worker,
+labelled `pilot.bluefin/reboot-block=true`, sleeping 20 minutes
+(06:20:52-06:40:52); `/run/reboot-required` touched at 06:20:52.
+- `systemd-sysupdate-reboot.service` with `/run/reboot-lock`: `skipped,
+  unmet condition check ConditionPathExists=!/run/reboot-lock`; without it:
+  skipped by `exec-condition` (`bluefin-update-pending`: no newer version
+  pending); `bluefin-host kube-interlock` run directly: `kubelet.service is
+  active: leaving the reboot to kured`, exit 1. The sysupdate path never
+  reboots a running Kubernetes node.
+- kured: `Reboot blocked: matching pods: [p5-reboot-blocker-xmbsx]` at
+  06:24:21, 06:29:21, 06:34:21 and 06:39:21; at 06:44:21 `Draining node
+  bluefin-pilot-node`, 06:44:25 `systemctl reboot` (3 min 33 s after the
+  Job ended, inside one period); back with a new boot ID by 06:44:54,
+  uncordoned by kured 06:46:30; sentinel gone, 0 failed units; probes
+  passing with backup snapshot `8bc6477d`: **pass**.
+
+Automatic updates and kured stay on for step 5. The edge is unchanged:
+kured cannot schedule there and its sysupdate timers stay masked.
+
 ## Findings
 
 **F27 — The boot health gate judges only the first ~10 s of a boot.**
@@ -1541,7 +1602,10 @@ unit stays on that release, unblessed, until someone reboots it; with the
 kubelet absent the same failure falls back in three tries (round 3). F3's
 "any failed unit by the deadline reboots" is true only without a running
 kubelet. Step 4 enables kured, which closes this; until then a manual
-`systemctl reboot` (three times) is the rollback.
+`systemctl reboot` (three times) is the rollback. **Closed in step 4 (2026-12-07):** kured is on
+(control plane and worker), so the deadline's `/run/reboot-required` now
+leads to a drained reboot, deferred while a `pilot.bluefin/reboot-block`
+pod runs.
 
 **F25 — On HostUp, first-boot repart outlasts the initrd's 90 s wait for
 the root device, and the node boot-loops.** Bluefin's repart definitions
