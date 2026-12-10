@@ -1,0 +1,12 @@
+# Bluefin pilot (#179, F29): check CoreDNS placement every 5 minutes. A timer,
+# not a boot unit: a worker reboot runs nothing on the control plane.
+# Design: specs/plans/bluefin-server-pilot-phase5.md ("F29").
+[Unit]
+Description=Bluefin pilot: check CoreDNS placement every 5 minutes
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=5min
+
+[Install]
+WantedBy=timers.target

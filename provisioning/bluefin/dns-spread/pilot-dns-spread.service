@@ -1,0 +1,11 @@
+# Bluefin pilot (#179, F29): keep one CoreDNS replica per eligible node.
+# Started by pilot-dns-spread.timer.
+# Design: specs/plans/bluefin-server-pilot-phase5.md ("F29").
+[Unit]
+Description=Bluefin pilot: keep one CoreDNS replica per node
+ConditionPathExists=/etc/kubernetes/admin.conf
+
+[Service]
+Type=oneshot
+ExecStart=/etc/bluefin-pilot/dns-spread
+TimeoutStartSec=2min

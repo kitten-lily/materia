@@ -1665,10 +1665,23 @@ host name "mediamanager-postgres" to address: Temporary failure in name
 resolution`. Nothing else was down at those times (public probes `200`,
 no node `NotReady`), and the cause of the lookup failures was not found.
 The next runs at 17:30 and 22:30 succeeded, so the backups fell behind by
-one 30-minute run at most. Spreading CoreDNS across nodes (a topology
-spread constraint, or one replica on the control plane) would remove the
-single cross-site dependency; a dump-stage retry would ride over a short
-lookup failure.
+one 30-minute run at most. Cause of the placement: kubeadm gives CoreDNS
+only a preferred anti-affinity, kured's control-plane drain on 12-09 01:24
+moved both replicas to the worker, and nothing moved one back.
+
+*Mitigated 2026-12-10* by `pilot-dns-spread.timer` on the control plane
+(`mise bluefin:pilot:dns-spread`, also in bootstrap): every 5 minutes, if
+both replicas share a node while an eligible node has none, it deletes one
+and the anti-affinity places the replacement on the empty node. Test:
+installed with both on the worker, one moved to the control plane at once;
+then the control plane cordoned, its replica deleted (both on the worker),
+uncordoned at 17:15:00; the timer moved one back at 17:19:58, both
+`Running` 314 s after the uncordon; 25/25 lookups from a control-plane pod
+succeeded throughout. This halves, not removes, the cross-site lookups: the
+`kube-dns` Service still balances across both replicas. Node-local lookups
+need `trafficDistribution: PreferSameNode` plus Cilium's
+`enable-service-topology`, which the homelab apply sets to `false`: an
+upstream candidate.
 
 **F28 — The edge backends are single replicas on the worker.**
 `edge-backend` and `edge-blob` each run one pod, on the worker, so any drain

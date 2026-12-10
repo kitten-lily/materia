@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+#MISE description="Install the control plane's CoreDNS spread timer over SSH and run it once (#179 F29)"
+
+# Design: specs/plans/bluefin-server-pilot-phase5.md ("F29"). Idempotent.
+# kubeadm gives CoreDNS only a preferred anti-affinity, so a drain can leave
+# both replicas on one node; pilot-dns-spread.timer moves one back. Also
+# called by `mise bluefin:pilot:bootstrap`.
+set -euo pipefail
+
+_repo="$(git rev-parse --show-toplevel)"
+_src="${_repo}/provisioning/bluefin/dns-spread"
+_ssh=(ssh -F "${HOME}/.cache/bluefin-pilot/secrets/ssh_config" bluefin-pilot-cp)
+
+"${_ssh[@]}" 'mkdir -p /etc/bluefin-pilot && cat > /etc/bluefin-pilot/.dns-spread.tmp' < "${_src}/dns-spread.sh"
+"${_ssh[@]}" 'cat > /etc/systemd/system/.pilot-dns-spread.service.tmp' < "${_src}/pilot-dns-spread.service"
+"${_ssh[@]}" 'cat > /etc/systemd/system/.pilot-dns-spread.timer.tmp' < "${_src}/pilot-dns-spread.timer"
+"${_ssh[@]}" 'set -e
+  install -m 0755 /etc/bluefin-pilot/.dns-spread.tmp /etc/bluefin-pilot/dns-spread
+  install -m 0644 /etc/systemd/system/.pilot-dns-spread.service.tmp /etc/systemd/system/pilot-dns-spread.service
+  install -m 0644 /etc/systemd/system/.pilot-dns-spread.timer.tmp /etc/systemd/system/pilot-dns-spread.timer
+  rm -f /etc/bluefin-pilot/.dns-spread.tmp /etc/systemd/system/.pilot-dns-spread.service.tmp /etc/systemd/system/.pilot-dns-spread.timer.tmp
+  systemctl daemon-reload
+  systemctl enable --now pilot-dns-spread.timer
+  systemctl start pilot-dns-spread.service
+  journalctl -u pilot-dns-spread.service -b -q --no-pager -o cat | grep "^pilot-dns-spread:" | tail -3'
+echo "dns-spread: installed and run"

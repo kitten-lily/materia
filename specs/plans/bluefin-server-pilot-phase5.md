@@ -417,3 +417,40 @@ mounting the `video` PVC read-write, writing the named file from
 restores one snapshot ID's `p5-soak-*` files into an emptyDir, then prints
 their sha256). Both are applied by hand with the file name or snapshot ID
 substituted.
+
+## After the soak: fixes for F28 and F29
+
+### F29: one CoreDNS replica per node
+
+**Facts (2026-12-10).** kubeadm owns the `coredns` Deployment (2
+replicas, a *preferred* pod anti-affinity on `kubernetes.io/hostname`)
+and the `kube-dns` Service; `kubeadm upgrade apply` rewrites both. Kured's
+control-plane drain on 12-09 01:24 moved both replicas to the worker, and
+nothing moved one back after the uncordon. Node-local lookups would need
+`trafficDistribution: PreferSameNode` on `kube-dns` *and* Cilium's
+`enable-service-topology`, which the homelab apply sets to `false` at every
+control-plane boot: a platform change (upstream candidate), not a pilot
+keeper.
+
+**Fix.** Keep one replica on each schedulable node. With one replica per
+node, a resolver retry after a lost cross-site lookup has an even chance of
+reaching the local replica, and losing the link takes out at most half the
+DNS capacity.
+- `pilot-dns-spread.timer` on the control plane runs
+  `pilot-dns-spread.service` every 5 minutes (and 2 minutes after boot). A
+  timer rather than a boot unit: a worker reboot runs nothing on the
+  control plane.
+- The script lists the Ready, schedulable nodes CoreDNS can run on (no
+  `NoSchedule`/`NoExecute` taint other than the control-plane one, so not
+  the edge) and the running CoreDNS pods. If two pods share a node while an
+  eligible node has none, and the Deployment is fully available, it deletes
+  the newest pod on the doubled node; the anti-affinity places the
+  replacement on the empty node. Otherwise it does nothing. Never more than
+  one delete per run.
+- Installed by `mise bluefin:pilot:dns-spread` and by bootstrap.
+- kubeadm's Deployment is not edited, so `kubeadm upgrade apply` cannot
+  undo it.
+
+**Pass.** After install, one CoreDNS pod per local node; after a drain and
+uncordon of either node, one per node again within 10 minutes; DNS lookups
+from a control-plane pod succeed throughout.

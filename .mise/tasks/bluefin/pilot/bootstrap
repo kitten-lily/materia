@@ -271,3 +271,6 @@ mise run bluefin:pilot:eg-patch-policy
 
 echo "== kured settings keeper (Phase 5 step 4)"
 mise run bluefin:pilot:kured-config
+
+echo "== CoreDNS spread timer (F29)"
+mise run bluefin:pilot:dns-spread
