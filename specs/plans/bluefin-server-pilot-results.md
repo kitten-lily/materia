@@ -18,7 +18,7 @@ Since Phase 5 step 2 (2026-12-06) the local nodes run, and the tooling pins,
 | 3 — Persistent services as Kubernetes workloads | **pass** 2026-11-22: steps 0–6 all pass; step 1's push-to-rollout passes only with tuned polling (miss at the template's 412 s); findings F7–F11 | below |
 | 4 — Hetzner edge worker | **pass** 2026-12-03: both arms pass steps 3–5 on the cpx22 (F19–F23); **Envoy chosen** (operator, 2026-12-03); server deleted 2026-12-03 | below |
 | 4b — Edge on a hostup.se VPS XS | steps 1-5 **pass** 2026-12-06: 48 h, 6,912,000 requests all `200`, transfers 245/257 Mbit/s, steal ≤ 2.1 %; **production edge: VPS XS** (operator, 2026-12-06) (step 1 after F25: slow first-boot discard, worked around); TPM 2.0; direct tailnet path 14 ms, `readyz` p95 51 ms; Envoy arm only, compared against the cpx22 (a cx23 check was dropped: no UEFI, F1) | below |
-| 5 — Updates, failures, recovery | in progress: step 1 **pass** 2026-12-06 (etcd snapshot restored into an isolated VM, `readyz` in 12 min 38 s, fixture checksums, PVCs and object counts match); step 2 **pass** 2026-12-06 (worker then control plane to **v26.12.3412**, Kubernetes v1.35.11 incl. `kubeadm upgrade apply`; probes passing 60 s / 7 min 55 s after reboot; upstream #708 repart `No changes.` on real disks; edge served 300/300 through the control-plane reboot); step 3 **pass** 2026-12-06 (crash-looping pod: release blessed; failed host unit without kubelet: three tries, fallback to 26.11.2506 in 9 min 34 s, data intact; with kubelet running only a kured flag, F26; gate covers ~10 s of boot, F27); step 4 **pass** 2026-12-07 (drain mid-backup: restic retried and finished, check and restore clean; control plane down 10 min: 60,000/60,000 edge requests `200`, missed backup ran on return; kured and sysupdate timers on, kured blocked by a labelled pod at every period and rebooted 3 min 33 s after it ended); #227 kept by a control-plane unit, HTTP/3 survives a reboot unattended; control plane moved to adora, both local VMs persistent user units | below |
+| 5 — Updates, failures, recovery | **pass** 2026-12-10: step 1 **pass** 2026-12-06 (etcd snapshot restored into an isolated VM, `readyz` in 12 min 38 s, fixture checksums, PVCs and object counts match); step 2 **pass** 2026-12-06 (worker then control plane to **v26.12.3412**, Kubernetes v1.35.11 incl. `kubeadm upgrade apply`; probes passing 60 s / 7 min 55 s after reboot; upstream #708 repart `No changes.` on real disks; edge served 300/300 through the control-plane reboot); step 3 **pass** 2026-12-06 (crash-looping pod: release blessed; failed host unit without kubelet: three tries, fallback to 26.11.2506 in 9 min 34 s, data intact; with kubelet running only a kured flag, F26; gate covers ~10 s of boot, F27); step 4 **pass** 2026-12-07 (drain mid-backup: restic retried and finished, check and restore clean; control plane down 10 min: 60,000/60,000 edge requests `200`, missed backup ran on return; kured and sysupdate timers on, kured blocked by a labelled pod at every period and rebooted 3 min 33 s after it ended); step 5 **pass** 2026-12-10 (72 h soak with kured and automatic updates on: both Argo changes applied, kured reboots of both nodes with probes back within 3 min, S1 and S2 restores match, WAN outage criteria met, no evictions, OOM kills or failed units; F28 single-replica edge backends, F29 CoreDNS only on the worker); #227 kept by a control-plane unit, HTTP/3 survives a reboot unattended; control plane moved to adora, both local VMs persistent user units | below |
 | 6 — Krytis runner (optional) | not started | |
 
 ## Phase 0 — 2026-11-09
@@ -1290,7 +1290,7 @@ first install needs F25 fixed in the image or set by hand.
 Follow-ups: a HostUp task or skill for install, rescue and firewall, and
 F25 fixed in the image.
 
-## Phase 5 — 2026-12-06 (in progress)
+## Phase 5 — 2026-12-06/10
 
 Design: [Phase 5](bluefin-server-pilot-phase5.md). Setting changes first:
 - **Control plane moved to the second workstation** (adora) on 2026-12-06:
@@ -1578,7 +1578,105 @@ labelled `pilot.bluefin/reboot-block=true`, sleeping 20 minutes
 Automatic updates and kured stay on for step 5. The edge is unchanged:
 kured cannot schedule there and its sysupdate timers stay masked.
 
+### Step 5: 72-hour soak, 2026-12-07 13:20 to 12-10 13:20 UTC — pass
+
+Automatic updates and kured on, Renovate paused (`enabled: false`) so that
+only the soak's two commits moved `main`. An uptime log on the second
+workstation recorded one line a minute (nodes not `Ready`, Applications not
+Synced/Healthy, public `echo` over h2 and h3, public `transfer`, tailnet
+route): 4,523 lines over the soak. A control-plane timer logged every
+cluster event to a JSONL file.
+
+| When (UTC) | Action | Result |
+| --- | --- | --- |
+| 12-07 13:20 | Argo change 1 (sync fixture revision 4, `ef38ba9`) | pushed 13:20:38, applied 13:22:23, pod `started with revision 4` 13:22:24 |
+| 12-07 15:20 | data change A: `p5-soak-a.bin` (16 MiB random) | sha256 `d978c157…3498` |
+| 12-08 13:20 | worker reboot through kured (`/run/reboot-required`) | flagged 13:20:18, draining 13:24:44, reboot 13:25:16, new boot 13:25:31, uncordoned 13:27:01; probes passing by 13:28 |
+| 12-08 15:20 | data change B: `a.bin` overwritten, `p5-soak-b.bin` added | `fe007473…0e74`, `fa64fedd…d1a9` |
+| 12-09 01:20 | control-plane reboot through kured | flagged 01:20:06, reboot 01:24:24, new boot 01:24:35; homelab apply 01:27:09, #227 keeper `Accepted` 01:27:45, kured keeper 01:28:18; probes passing by 01:27 |
+| 12-09 13:10 | WAN outage test on the edge | below |
+| 12-09 15:20 | Argo change 2 (revision 5, `a0595c3`, pushed by a timer) | pushed 15:20:10, deployed 15:20:29, pod `started with revision 5` 15:20:31 |
+
+**Argo CD.** `pilot-sync-fixture` history ends with `ef38ba9`
+(12-07 13:22:23) and `a0595c3` (12-09 15:20:29); all ten Applications
+Synced/Healthy at the end: **pass**.
+
+**Backups and restore.** The media backup runs every 30 minutes; its
+retention keeps one snapshot a day, so the 15:30 snapshots planned as S1
+and S2 were pruned by the end. The fixture files did not change between
+15:30 and 23:30 on either day, so the daily snapshots stand in:
+`f6b7b6b5` (12-07 23:30) for S1 and `a70b031a` (12-08 23:30) for S2.
+Restored with `soak-restore.yaml`: S1 `p5-soak-a.bin` `d978c157…3498`
+only; S2 `p5-soak-a.bin` `fe007473…0e74` and `p5-soak-b.bin`
+`fa64fedd…d1a9`. All three match what the data Jobs printed: **pass**. Two
+of the ~144 runs failed (F29); the next run each time succeeded.
+
+**Reboots.** Both nodes `Ready` with probes passing within 3 minutes of the
+reboot (threshold 10). The worker reboot cost the public `echo` and
+`transfer` routes 3 minutes of `503` (13:25-13:27): F28. The control-plane
+reboot cost the tailnet route 2 minutes (01:24-01:25); its pods run on the
+control plane (as in step 4, A2).
+
+**WAN outage test.** The Phase 4 resilience fixture on the edge, then:
+
+| Cut | Window | Edge `Ready=Unknown` | `Ready` after restore |
+| --- | --- | --- | --- |
+| tailnet only | 13:12:22-13:22:22 | at 56 s | 27 s (threshold 300 s) |
+| whole NIC | 13:24:58-13:34:58 | at 57 s | 10 s (threshold 300 s) |
+
+The edge-side transfers failed throughout each window (30 each, no data)
+and resumed after it; all 8 completed transfers have the same checksum
+(`3b6a07d0…`): zero mismatches. The long-lived stream logged no
+reconnect in either window; 0 failed units on the edge; fixture removed
+13:37:57: **pass**. The public routes answered nothing from 13:13 to 13:35,
+as expected with the edge cut off.
+
+**Unscheduled probe failures.** Three, all explained:
+- 12-08 19:08 (1 minute) and 23:15-23:16 (2 minutes): every check from
+  the workstation failed, including the public edge on the VPS. At 23:15:57
+  the control plane marked the worker and the edge `NotReady` (`Ready`
+  again 23:16:55 and 23:17:10), and the workstation's Tailscale logged DNS
+  failures and timeouts to its control server over the same minutes. The
+  home connection dropped; the cluster recovered by itself.
+- 12-09 17:02-17:29 and 22:02-22:29: `pilot-media` `Degraded` after the
+  17:00 and 22:00 backup Jobs failed (F29); Healthy again with the next
+  successful run.
+
+**Health over 72 hours.** No evictions and no OOM kills (events deduplicated
+by UID; kernel logs on every boot of both local nodes). No failed units on
+either local node in any boot. The edge's one failed unit is
+`bluefin-cluster-join` on 12-04 (no join passphrase), before the soak. The
+other events (probe `Unhealthy`, `Killing`, `BackOff`, `FailedScheduling`)
+cluster at the two reboots, the WAN test and the home outage. No data
+corruption: all restore checksums match: **pass**.
+
+Evidence (not in the repo): uptime CSV, event log, actions, WAN log and
+snapshot list in the pilot cache's `p5/step5/`. The collectors were stopped
+at the end; Renovate is re-enabled in the following commit.
+
 ## Findings
+
+**F29 — Pods on the control plane resolve names through CoreDNS on the
+worker only.** Both CoreDNS replicas were scheduled on the worker, so every
+lookup from the control plane crosses the control-plane-to-worker tailnet
+link (DERP-relayed in this pilot). The 17:00 and 22:00 media backups on
+12-09 failed all three tries at the dump stage with `could not translate
+host name "mediamanager-postgres" to address: Temporary failure in name
+resolution`. Nothing else was down at those times (public probes `200`,
+no node `NotReady`), and the cause of the lookup failures was not found.
+The next runs at 17:30 and 22:30 succeeded, so the backups fell behind by
+one 30-minute run at most. Spreading CoreDNS across nodes (a topology
+spread constraint, or one replica on the control plane) would remove the
+single cross-site dependency; a dump-stage retry would ride over a short
+lookup failure.
+
+**F28 — The edge backends are single replicas on the worker.**
+`edge-backend` and `edge-blob` each run one pod, on the worker, so any drain
+of the worker takes the public `echo` and `transfer` routes down until the
+pods are rescheduled: 3 minutes of `503` at the step 5 kured reboot. A
+second replica on another node, with a PodDisruptionBudget, would keep a
+route up through a planned drain. The same holds for the tailnet route's
+pods on the control plane.
 
 **F27 — The boot health gate judges only the first ~10 s of a boot.**
 `systemd-boot-check-no-failures` runs once, after `multi-user.target`, and
