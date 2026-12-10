@@ -1665,7 +1665,13 @@ host name "mediamanager-postgres" to address: Temporary failure in name
 resolution`. Nothing else was down at those times (public probes `200`,
 no node `NotReady`), and the cause of the lookup failures was not found.
 The next runs at 17:30 and 22:30 succeeded, so the backups fell behind by
-one 30-minute run at most. Cause of the placement: kubeadm gives CoreDNS
+one 30-minute run at most. The same failure as F24 (12-01), with the same
+underlying cause: the two local VMs reach each other only through the DERP
+relay. F24's `backoffLimit: 2` did not help: each try failed after ~22 s
+and all three fell within 71 s (17:00:00-17:01:11, 22:00:00-22:01:10),
+too short to outlast the outage; a bridged network for the local VMs
+would remove the cause.
+Cause of the placement: kubeadm gives CoreDNS
 only a preferred anti-affinity, kured's control-plane drain on 12-09 01:24
 moved both replicas to the worker, and nothing moved one back.
 
