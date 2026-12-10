@@ -42,10 +42,9 @@ stays well under 4 GiB.
 - The pilot's keepers carry over until upstream fixes them: the
   EnvoyPatchPolicy flag (#227, upstream #770), kured's arguments, the
   CoreDNS spread timer (F29).
-- The production tree goes in new repository or repositories, fully
-  private or split public/private (#237, not settled). Until then, this
-  repository's rule stands: no domains, tailnet names, IPs or secrets in
-  tracked files.
+- The production tree goes in the fully private `home-network` repository
+  (#237, decided 2026-12-10). This repository stays public and keeps its
+  rule: no domains, tailnet names, IPs or secrets in tracked files.
 
 ## M0: preparation (no paid resources)
 
@@ -53,8 +52,11 @@ stays well under 4 GiB.
    (`bluefin:pilot:*`: render, bootstrap, keepers, sysupdate pin, lvm2
    sysext, etcd backup) into production tasks with production names, or
    parameterise them. The production GitOps tree, the tooling and the
-   tailnet policy go in new repository or repositories (fully private, or
-   a public/private split; #237). M0 cannot finish until that is decided.
+   tailnet policy go in the private `kitten-lily/home-network` repository
+   (#237; its earlier docs are on `archive/network-docs`). It needs a
+   read-only deploy key for Argo CD. The restic image stays public in this
+   repository (operator, 2026-12-10); a separate images repository may
+   come later.
 2. **Secrets.** A new production age key for the cluster (the pilot's key
    is retired), its SOPS rule, and production vault items in Proton Pass.
 3. **Tailnet policy.** Production tags for the control plane, the edge,
@@ -196,8 +198,9 @@ and bow's services down during its reinstall. Designed separately.
    2026-12-10).
 2. Monitoring: Bluefin's own add-ons (kube-prometheus-stack, Loki,
    Alloy) on bow, with an external check (operator, 2026-12-10).
-3. Repositories: the production tree goes in new repository or
-   repositories, fully private or split (#237, open).
+3. Repositories: the fully private `kitten-lily/home-network` for the
+   production tree, tooling and tailnet policy (operator, 2026-12-10;
+   #237).
 4. Spare OS disk for bow: the operator is arranging one. Without it, M3
    step 1 needs another way to check bow's hardware without touching its
    current disks, decided before M3.
