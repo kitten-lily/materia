@@ -133,7 +133,7 @@ dominates; measure it on bow's real volumes before booking the window.
 
 ## Pilot resources
 
-The pilot cluster stays up until the decision: control plane on adora,
-worker on melog (user units), edge on the VPS XS (kept as the production
-edge). After the decision: tear down the local VMs and their tailnet
-devices, or keep them as a staging cluster.
+Torn down 2026-12-10 (operator): both local VMs stopped and deleted, their
+user units removed; the VPS XS stopped by the operator. A production edge
+on it needs a reinstall and a join to the production cluster. Evidence and
+the v26.12.3412 release cache are kept on the operator workstation.
