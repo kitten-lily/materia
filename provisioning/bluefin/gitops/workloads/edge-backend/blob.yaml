@@ -4,7 +4,9 @@
 # HOME worker, served by agnhost test-webserver (a plain HTTP file server).
 # The load tool fetches /data/blob-1g through each arm's `transfer` route and
 # compares it with /data/blob-1g.sha256. A new pod means a new file and a new
-# checksum; fetch the checksum with each run.
+# checksum; fetch the checksum with each run. It stays one pod on the worker
+# (F28): a second pod would serve a different file and checksum, so the
+# `transfer` route goes down while the worker is drained.
 apiVersion: apps/v1
 kind: Deployment
 metadata:

@@ -454,3 +454,34 @@ DNS capacity.
 **Pass.** After install, one CoreDNS pod per local node; after a drain and
 uncordon of either node, one per node again within 10 minutes; DNS lookups
 from a control-plane pod succeed throughout.
+
+### F28: the echo backend survives a drain
+
+**Facts (2026-12-10).** `edge-backend` (agnhost netexec, stateless) and
+`edge-blob` (a 1 GiB random file generated at pod start) each run one pod,
+pinned to the worker by `nodeSelector`; no PodDisruptionBudget exists in the
+cluster. The control plane has no taint; the edge's
+`pilot.bluefin/edge:NoSchedule` keeps pods off it.
+
+**Fix (`edge-backend` only).** Two replicas, the `nodeSelector` dropped, a
+*required* pod anti-affinity on `kubernetes.io/hostname` (one pod per local
+node; during a drain the evicted pod's replacement stays `Pending` and
+lands back on its node after the uncordon, so no rebalancing is needed), a
+PodDisruptionBudget `minAvailable: 1`, and a rolling update of
+`maxSurge: 0, maxUnavailable: 1` (a surge pod could never schedule under the
+required anti-affinity).
+
+**Not changed: `edge-blob`.** Each pod generates its own random file, so
+two replicas would serve different files and checksums, and the transfer
+check would fail at random. It stays one pod on the worker; a drain of the
+worker takes `transfer` down for the drain (F28).
+
+**Production note.** Stateless services behind the edge follow the
+`edge-backend` pattern. Workloads with node-local data (Jellyfin, the
+databases) cannot run two replicas; for them the mitigation is kured's
+reboot window (`HOMELAB_KURED_START_TIME`/`END_TIME`), so planned reboots
+fall at night. The pilot keeps the all-day window.
+
+**Pass.** After the sync, one `edge-backend` pod on each local node; a
+drain of the worker under a steady `echo` probe through the public edge
+loses no request to a `503`; after the uncordon, one pod per node again.

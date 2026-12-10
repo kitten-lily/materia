@@ -9,7 +9,13 @@ metadata:
   name: edge-backend
   namespace: pilot-edge-backend
 spec:
-  replicas: 1
+  # F28: one pod on each local node (the edge's taint keeps it off there), so
+  # a drain of either node leaves one serving. The required anti-affinity
+  # rules out a surge pod, so a rollout replaces one pod at a time.
+  replicas: 2
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: {maxSurge: 0, maxUnavailable: 1}
   selector:
     matchLabels: {app: edge-backend}
   template:
@@ -17,8 +23,12 @@ spec:
       labels: {app: edge-backend}
     spec:
       automountServiceAccountToken: false
-      nodeSelector:
-        kubernetes.io/hostname: bluefin-pilot-node
+      affinity:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+          - topologyKey: kubernetes.io/hostname
+            labelSelector:
+              matchLabels: {app: edge-backend}
       containers:
       - name: netexec
         image: registry.k8s.io/e2e-test-images/agnhost:2.53@sha256:99c6b4bb4a1e1df3f0b3752168c89358794d02258ebebc26bf21c29399011a85
@@ -38,3 +48,13 @@ spec:
   selector: {app: edge-backend}
   ports:
   - {name: http, port: 8080, targetPort: http}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: edge-backend
+  namespace: pilot-edge-backend
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels: {app: edge-backend}
