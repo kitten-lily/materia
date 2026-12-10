@@ -64,9 +64,9 @@ assume re-enrollment.
   echo backend survives a worker drain with two replicas and a disruption
   budget (325/325 `200`, F28).
 - **Boot and recovery:** UEFI with TPM 2.0, Secure Boot in setup mode. The
-  first boot needs a longer device timeout set by hand (F25, upstream
-  draft); no hosted rescue system, an ISO and browser console from the
-  panel only; the provider firewall is set in the panel.
+  first boot needs a longer device timeout set by hand (F25,
+  projectbluefin/server#786); no hosted rescue system, an ISO and browser
+  console from the panel only; the provider firewall is set in the panel.
 - **Tailnet:** direct path to home, 14 ms. After 10-minute tailnet and NIC
   outages the edge was `Ready` again within 27 s and 10 s.
 
@@ -122,9 +122,10 @@ dominates; measure it on bow's real volumes before booking the window.
 4. Boot health: F26 (no rollback with kured off; keep kured on) and F27
    (the gate covers only ~10 s of boot; a later health signal would need
    upstream work).
-5. Upstream, each needing the operator's permission: F25 (draft ready),
-   kured's selector as a homelab setting, F27, F29 node-local DNS
-   (`PreferSameNode` with Cilium service topology). #770 is filed.
+5. Upstream, each needing the operator's permission: kured's selector
+   as a homelab setting, F27, F29 node-local DNS
+   (`PreferSameNode` with Cilium service topology). Filed: #770 (F22)
+   and #786 (F25).
 6. A HostUp task or skill for install, rescue and firewall, when production
    moves there.
 7. Migration runbook: data copy, database restore, DNS cutover, rollback

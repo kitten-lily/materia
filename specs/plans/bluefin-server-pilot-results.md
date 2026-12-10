@@ -1754,10 +1754,10 @@ Bluefin's failure handler reboots and kills repart, which writes the
 partition table last, so nothing is kept and every boot fails the same
 way. Workaround on a node with Secure Boot off: a loader-entry `options`
 line with `systemd.default_device_timeout_sec=900` for the first boot
-only (later boots find root at once). Upstream candidates (not filed;
-the operator decides): a longer device timeout for gpt-auto-root while
-repart runs, or `--discard=no` / a time limit on repart's discard of a
-fresh partition. A provider with slow discard and Secure Boot on would
+only (later boots find root at once). Filed upstream as
+projectbluefin/server#786 (2026-12-10): skip discard on first boot, a
+longer device timeout for gpt-auto-root while repart runs, or no reboot
+while repart runs. A provider with slow discard and Secure Boot on would
 need the fix in the image.
 
 **F24 — Pilot backups fail on a lost packet across the relayed node link
