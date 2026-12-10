@@ -29,6 +29,9 @@ repository by Argo CD, through upgrades, rollback, drains, outages and a
 work below done first, in particular the bow hardware checks, which no
 pilot phase could cover.
 
+**Decision: migrate** (operator, 2026-12-10), starting with the production
+work below. Plan: [bluefin-migration.md](bluefin-migration.md).
+
 ## bow
 
 **Proven in VMs:** runtime, persistent state and networking.
