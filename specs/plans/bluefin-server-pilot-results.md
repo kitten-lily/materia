@@ -1681,7 +1681,9 @@ succeeded throughout. This halves, not removes, the cross-site lookups: the
 `kube-dns` Service still balances across both replicas. Node-local lookups
 need `trafficDistribution: PreferSameNode` plus Cilium's
 `enable-service-topology`, which the homelab apply sets to `false`: an
-upstream candidate.
+upstream candidate. A second, unplanned test came with the F28 drain
+(below): the drain moved the worker's replica to the control plane; the
+timer moved one back at 17:50:00, 171 s after the uncordon.
 
 **F28 — The edge backends are single replicas on the worker.**
 `edge-backend` and `edge-blob` each run one pod, on the worker, so any drain
@@ -1690,6 +1692,23 @@ pods are rescheduled: 3 minutes of `503` at the step 5 kured reboot. A
 second replica on another node, with a PodDisruptionBudget, would keep a
 route up through a planned drain. The same holds for the tailnet route's
 pods on the control plane.
+
+*Mitigated for `edge-backend` 2026-12-10* (commit `99007f7`): two replicas,
+a required pod anti-affinity (one per local node; the edge's taint keeps
+it off there), a PodDisruptionBudget `minAvailable: 1`, rolling update
+`maxSurge: 0, maxUnavailable: 1`. The first sync left the second pod
+`Pending`: an earlier server-side `kubectl apply` still co-owned the
+Deployment's `nodeSelector`, and Argo CD's server-side apply does not
+remove a field another manager owns. Removing the stale field by hand
+(`kubectl patch --type json`, `remove`) let the rollout finish, one pod on
+each node, Synced/Healthy. Test: the worker drained 17:44:40-17:45:15 and
+held for 2 minutes, uncordoned 17:47:15, while a probe fetched `echo`
+through the public edge every 0.5 s: **325/325 `200`**; the replacement pod
+`Running` on the worker 5 s after the uncordon. `edge-blob` stays one pod
+(each pod generates its own file and checksum), so `transfer` was down
+for the drain, as designed. For production: stateless services follow this
+pattern; workloads with node-local data cannot, and need kured's reboot
+window (`HOMELAB_KURED_START_TIME`/`END_TIME`) instead.
 
 **F27 — The boot health gate judges only the first ~10 s of a boot.**
 `systemd-boot-check-no-failures` runs once, after `multi-user.target`, and
