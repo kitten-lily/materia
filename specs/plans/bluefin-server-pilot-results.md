@@ -1,6 +1,7 @@
 # Results: Bluefin Server homelab pilot
 
 Plan: [bluefin-server-pilot.md](bluefin-server-pilot.md). Issue #179.
+Final report: [bluefin-server-pilot-report.md](bluefin-server-pilot-report.md).
 Artifacts are cached outside the repo on the operator workstation under
 `~/.cache/bluefin-pilot/<version>/` (not tracked). **Pinned release:
 v26.11.2506** (re-pinned 2026-11-20, see "Re-pin" under Phase 0 step 3); the
