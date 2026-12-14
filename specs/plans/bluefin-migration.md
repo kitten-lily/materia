@@ -78,7 +78,8 @@ stays well under 4 GiB.
    kube-prometheus-stack, Loki and Alloy, scheduled on bow, not the control
    plane. Before relying on them, check which settings survive the homelab
    apply (retention, storage, above all the Alertmanager receivers); each
-   one that does not needs a keeper or an upstream setting. Plus an
+   one that does not needs a keeper or an upstream setting (receivers:
+   projectbluefin/server#789, fix PR #807). Plus an
    external check that still alerts when bow or the home link is down
    (healthchecks pings or Gatus, #176), and confirm bow's disks and
    filesystems are covered as Beszel covers them today.

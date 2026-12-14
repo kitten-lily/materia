@@ -127,8 +127,14 @@ dominates; measure it on bow's real volumes before booking the window.
    upstream work).
 5. Upstream, each needing the operator's permission: kured's selector
    as a homelab setting, F27, F29 node-local DNS
-   (`PreferSameNode` with Cilium service topology). Filed: #770 (F22)
-   and #786 (F25).
+   (`PreferSameNode` with Cilium service topology). Filed upstream in
+   projectbluefin/server, each with an open fix PR as of 2026-12-14:
+   #770 (F22) → PR #808, a `HOMELAB_ENVOY_PATCH_POLICY=yes` switch that
+   would retire the #227 keeper once released and checked on a cluster;
+   #786 (F25) → PR #788, repart with `--discard=no`, ready for merge (test
+   the first release with it on the VPS XS and report the repart timing);
+   #789 (Alertmanager receivers, Watchdog included, cannot be routed)
+   → PR #807, matcher strategy `None`.
 6. A HostUp task or skill for install, rescue and firewall, when production
    moves there.
 7. Migration runbook: data copy, database restore, DNS cutover, rollback
