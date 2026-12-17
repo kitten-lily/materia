@@ -76,6 +76,21 @@ jobs:
             -e RESTIC_REPOSITORY=/repo/r -e RESTIC_PASSWORD=ci-check \
             -e BACKUP_PATHS=/usr/local/bin ${{ env.IMAGE }}:ci-check
 
+      - name: Gate — FORGET=false backs up without forgetting
+        run: |
+          # Append-only keys cannot delete, so jobs on them skip forget
+          # (home-network specs/storagebox.md, step 2).
+          output=$(docker run --rm --tmpfs /tmp --tmpfs /repo \
+            -e RESTIC_REPOSITORY=/repo/r -e RESTIC_PASSWORD=ci-check \
+            -e FORGET=false -e BACKUP_PATHS=/usr/local/bin \
+            ${{ env.IMAGE }}:ci-check 2>&1)
+          echo "$output"
+          echo "$output" | grep -q "snapshot .* saved"
+          if echo "$output" | grep -q "Applying Policy"; then
+            echo "forget ran with FORGET=false"
+            exit 1
+          fi
+
       - name: Log in to GHCR
         uses: docker/login-action@v3
         with:

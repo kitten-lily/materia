@@ -39,7 +39,10 @@ RUN wget -O /tmp/openssh.tar.gz \
     && cp ssh /out/ssh
 
 COPY wrapper/ /src/wrapper/
+# The wrapper's tests run in every build, CI's included.
 RUN cd /src/wrapper \
+    && CGO_ENABLED=0 go vet ./... \
+    && CGO_ENABLED=0 go test ./... \
     && CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o /out/wrapper . \
     && strip /out/restic /out/ssh \
     && printf 'root:x:0:0:root:/root:/bin/sh\n' > /out/passwd \

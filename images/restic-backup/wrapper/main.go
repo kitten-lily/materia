@@ -23,9 +23,16 @@ type config struct {
 	keepWeekly  int      // KEEP_WEEKLY (default 4)
 	keepMonthly int      // KEEP_MONTHLY (default 6)
 	backupPaths []string // BACKUP_PATHS — space-separated host paths to back up
+	// FORGET (default true): false skips `forget --prune`, for append-only
+	// keys that cannot delete; pruning then runs elsewhere with a
+	// maintenance key (home-network specs/storagebox.md, D1).
+	forget bool
+	// RESTIC_RCLONE_PROGRAM: passed to every restic command as
+	// `-o rclone.program=<value>` (restic has no environment variable for it).
+	rcloneProgram string
 }
 
-func loadConfig() config {
+func loadConfig() (config, error) {
 	c := config{
 		repository:  os.Getenv("RESTIC_REPOSITORY"),
 		password:    os.Getenv("RESTIC_PASSWORD"),
@@ -36,11 +43,21 @@ func loadConfig() config {
 		keepWeekly:  envInt("KEEP_WEEKLY", 4),
 		keepMonthly: envInt("KEEP_MONTHLY", 6),
 		backupPaths: envPaths("BACKUP_PATHS"),
+		forget:      true,
+
+		rcloneProgram: os.Getenv("RESTIC_RCLONE_PROGRAM"),
+	}
+	if s := os.Getenv("FORGET"); s != "" {
+		b, err := strconv.ParseBool(s)
+		if err != nil {
+			return c, fmt.Errorf("FORGET must be true or false, got %q", s)
+		}
+		c.forget = b
 	}
 	if c.hostname == "" {
 		c.hostname, _ = os.Hostname()
 	}
-	return c
+	return c, nil
 }
 
 // envInt reads an env var as an int, returning def on missing/invalid.
@@ -113,7 +130,10 @@ func pingEnd(c config, success bool) {
 }
 
 func main() {
-	c := loadConfig()
+	c, err := loadConfig()
+	if err != nil {
+		log.Fatal(err)
+	}
 
 	if c.repository == "" {
 		log.Fatal("RESTIC_REPOSITORY is required")
@@ -136,15 +156,18 @@ func main() {
 // returns the combined exit code. Separated from main so pingEnd always runs
 // after it, regardless of the exit path (os.Exit skips defers).
 func runJob(c config) int {
-	if code := removeStaleLocks(); code != 0 && code != exitRepoMissing {
+	if code := removeStaleLocks(c); code != 0 && code != exitRepoMissing {
 		log.Printf("restic unlock failed: exit %d", code)
 		return code
 	}
-	if code := ensureRepo(); code != 0 {
+	if code := ensureRepo(c); code != 0 {
 		log.Printf("ensureRepo failed: exit %d", code)
 		return code
 	}
 	backupExit := runBackup(c)
+	if !c.forget {
+		return backupExit
+	}
 	forgetExit := runForget(c)
 	if backupExit == 0 && forgetExit == 0 {
 		return 0
@@ -171,9 +194,12 @@ func resticCmd(args ...string) *exec.Cmd {
 	return cmd
 }
 
-// runRestic runs restic with args and returns its exit code (1 if it could
-// not be started at all).
-func runRestic(args ...string) int {
+// runRestic runs restic with args, after the global options from c, and
+// returns its exit code (1 if it could not be started at all).
+func runRestic(c config, args ...string) int {
+	if c.rcloneProgram != "" {
+		args = append([]string{"-o", "rclone.program=" + c.rcloneProgram}, args...)
+	}
 	if err := resticCmd(args...).Run(); err != nil {
 		if ee, ok := err.(*exec.ExitError); ok {
 			return ee.ExitCode()
@@ -192,21 +218,21 @@ func runRestic(args ...string) int {
 // (BUG-012). Safe here: each host has its own repository and one timer, so no
 // live job can be holding a lock from another container. Exit 10 on a fresh
 // Storage Box is expected; ensureRepo initializes it next.
-func removeStaleLocks() int {
-	return runRestic("unlock")
+func removeStaleLocks(c config) int {
+	return runRestic(c, "unlock")
 }
 
 // ensureRepo runs `restic cat config` and initializes the repository only
 // when restic reports it does not exist (exit 10). This keeps the first run on
 // a fresh Storage Box self-bootstrapping, without turning a lock, password or
 // network failure into a misleading `restic init` error (BUG-012).
-func ensureRepo() int {
-	switch code := runRestic("cat", "config"); code {
+func ensureRepo(c config) int {
+	switch code := runRestic(c, "cat", "config"); code {
 	case 0:
 		return 0
 	case exitRepoMissing:
 		log.Printf("repository does not exist, initializing")
-		return runRestic("init")
+		return runRestic(c, "init")
 	case exitLockFailed:
 		log.Printf("restic cat config: repository is locked (exit %d)", code)
 		return code
@@ -221,13 +247,13 @@ func ensureRepo() int {
 func runBackup(c config) int {
 	args := append([]string{"backup"}, c.backupPaths...)
 	args = append(args, "--tag", c.hostname, "--host", c.hostname)
-	return runRestic(args...)
+	return runRestic(c, args...)
 }
 
 // runForget runs `restic forget --prune --keep-daily N --keep-weekly N
 // --keep-monthly N` and returns the restic exit code.
 func runForget(c config) int {
-	return runRestic(
+	return runRestic(c,
 		"forget", "--prune",
 		"--keep-daily", strconv.Itoa(c.keepDaily),
 		"--keep-weekly", strconv.Itoa(c.keepWeekly),
