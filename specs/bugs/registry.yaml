@@ -118,3 +118,10 @@ bugs:
     found: 2026-11-05
     epic: newt
     file: specs/bugs/BUG-017-bow-newt-credentials-no-longer-exist.md
+  - id: BUG-018
+    title: "restic image stopped building at restic 0.20.0 (Go 1.25 builder)"
+    status: fixed
+    severity: P2
+    found: 2026-12-17
+    epic: restic-backup
+    file: specs/bugs/BUG-018-restic-image-go-too-old-for-restic-0.20.md

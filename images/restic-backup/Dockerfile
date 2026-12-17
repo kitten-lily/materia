@@ -1,8 +1,8 @@
 # images/restic-backup/Dockerfile
 # syntax=docker/dockerfile:1
 
-# restic >= 0.19 needs Go >= 1.25.8 to build.
-ARG GO_IMAGE=docker.io/library/golang:1.25-alpine@sha256:1ae0735f00daffa3aaf1363a5184c0d2dc55c78e3db4ec70241cdac97bf84b59
+# restic >= 0.20 needs Go >= 1.26.10 to build (BUG-018).
+ARG GO_IMAGE=docker.io/library/golang:1.26-alpine@sha256:d34389256c71ba781b9caf896befc399bc5327885fe91de8d3edf449a6c04b2c
 
 FROM ${GO_IMAGE} AS builder
 ARG resticVersion=v0.20.0
